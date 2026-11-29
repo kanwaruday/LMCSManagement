@@ -31,6 +31,7 @@ const APR_LV_MAX_DAYS = 92;          // longest single request
 const APR_LV_LONG_WORKING_DAYS = 6;  // more than this many working days = Long Leave (bye-law)
 const APR_LV_MAX_QUERY_DAYS = 400;   // longest window action=approvedleave will expand
 
+// optional half: 'am' | 'pm' for a half-day type that is always one side (none is today: Half Leave does not record which half); gamePdrLeaveDays reads it.
 // type -> {part, weight (leave days charged per working day), excused (game: day is not on track), fraction (share of the day away), multi (may span days)}
 const APR_LV_TYPES = {
   'Single Leave':      { part: 'full',  weight: 1,    excused: true,  fraction: 1,    multi: true },

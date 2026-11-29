@@ -876,7 +876,25 @@ const PDR_GAME_ROUTES_ = {
   // B6 (27 Nov): the history export for lms-game's db/import/pdr-export.mjs. Owner only, one school per call; the two tabs' rows exactly as the sheet shows them
   // (header first), so the CSV is the same as File > Download. Read only. The sheet's PrincipalEmail / CreatedBy stay in: the importer maps them to people.
   gamepdrexport: { roles: ['owner'], run: function (c) { return { success: true, data: pdrGameExport_(c.campusId) }; } },
+  // round BW (29 Nov): the approved leave days for lms-game's db/import/leave-sync.mjs (the substitutions planner). Owner only, one school, read only.
+  gamepdrleavedays: { roles: ['owner'], run: function (c, p) { return pdrGameLeaveDays_(c.campusId, p); } },
 };
+
+/** The approved leave days of one school between params.from and params.to (YYYY-MM-DD): the same read the approvals room's approvedleave gives, as
+ *  {code, date, type, half}. half = 'am' | 'pm' | null from the leave type's own config (APR_LV_TYPES[type].half), never guessed from the name; no type has
+ *  one yet, so it is null until the form asks which half. complete:true only when the whole read worked and every day has an employee code: a school
+ *  that cannot say who is away must not look like "nobody is" to a sync that removes absences. A bad window or a read failure is a refusal (counts only). */
+function pdrGameLeaveDays_(campusId, p) {
+  const from = String(p.from || '').trim(), to = String(p.to || '').trim();
+  if (!aprLvParseISO_(from) || !aprLvParseISO_(to) || to < from || aprLvDaysBetween_(from, to) + 1 > APR_LV_MAX_QUERY_DAYS) return { success: false, error: 'bad_input' };
+  let days;
+  try { days = aprLvAttachCodes_(aprLvApprovedDays_(aprValues_(), { from: from, to: to, email: '', campusId: campusId }, aprLvHolidays_)); }
+  catch (err) { Logger.log('gamePdrLeaveDays: read failed'); return { success: false, error: 'unavailable' }; }
+  const out = days.map(function (d) { const t = APR_LV_TYPES[d.type]; return { code: d.employeeCode, date: d.date, type: d.type, half: (t && t.half) || null }; });
+  const complete = out.every(function (d) { return d.code; });
+  Logger.log('gamePdrLeaveDays: ' + campusId + ' ' + out.length + ' days, complete=' + complete);
+  return { success: true, data: { ok: true, complete: complete, days: out } };
+}
 
 /** the header and this school's rows of the Daily Reports tab (CampusId is column 3) and the Planned Activities tab (CampusId is column 2), as displayed */
 function pdrGameExport_(campusId) {
