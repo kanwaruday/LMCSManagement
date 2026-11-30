@@ -70,11 +70,16 @@ function gsaShape_(err) {
   for (let i = 0; i < T.length; i++) if (T[i][1].test(m)) return T[i][0];
   return 'unknown';
 }
-/** the Google scope NAMES a message mentions (fixed https://www.googleapis.com/auth/<name> URLs only: e.g. 'admin.directory.user.alias'), at most 8; never anything else from the message */
+/** the scope names this project's manifest declares (projects.json roster.manifest; a test keeps the two equal). Only these EXACT names are ever reported from a message. */
+var GSA_SCOPE_NAMES = GSA_SCOPE_NAMES || ['spreadsheets', 'drive', 'script.external_request', 'script.scriptapp', 'admin.directory.user.alias', 'admin.directory.user.readonly',
+  'admin.directory.group.readonly', 'admin.directory.group.member.readonly', 'gmail.send'];
+/** the scope NAMES a message mentions: a captured name (https://www.googleapis.com/auth/<name>) is kept ONLY when it is EXACTLY one of GSA_SCOPE_NAMES (after trimming a trailing
+ *  '.' or '-' from sentence punctuation); everything else, including text glued onto a URL (an address, a name), is dropped. At most 8, never anything but those fixed names. */
 function gsaScopesIn_(err) {
-  const seen = {}, out = [], re = /https:\/\/www\.googleapis\.com\/auth\/([a-z0-9._-]{1,60})/g, m = String(err && err.message || '');
+  const known = {}, seen = {}, out = [], re = /https:\/\/www\.googleapis\.com\/auth\/([a-z0-9._-]{1,80})/g, m = String(err && err.message || '');
+  GSA_SCOPE_NAMES.forEach(function (n) { known[n] = true; });
   let x;
-  while ((x = re.exec(m)) !== null && out.length < 8) if (!seen[x[1]]) { seen[x[1]] = true; out.push(x[1]); }
+  while ((x = re.exec(m)) !== null && out.length < 8) { const n = x[1].replace(/[.-]+$/, ''); if (known[n] && !seen[n]) { seen[n] = true; out.push(n); } }
   return out;
 }
 function gsaCount_(errs, key) { errs[key] = (errs[key] || 0) + 1; }

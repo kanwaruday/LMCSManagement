@@ -113,6 +113,20 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   }
   const st = world(); st.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'admin.person@lms.org.in' }) }; st.ctx.AdminDirectory.Users.Aliases.list = () => { throw Object.assign(new Error('You do not have permission to call X. Required permissions: https://www.googleapis.com/auth/admin.directory.user.alias'), { name: 'Exception' }); };
   const sr = J(st.ctx.gsaSelfTest()); assert.deepStrictEqual([sr.state, sr.shape, sr.scopes, sr.detail], ['unchecked', { perm_required: 1 }, ['admin.directory.user.alias'], { 'Exception:0/aliases_list': 1 }]); }
+// 6f. G3's probe: a name glued onto a scope URL never leaks; only EXACT manifest scope names are reported
+{ const w = world(); const sc = (msg) => J(w.ctx.gsaScopesIn_(new Error(msg)));
+  assert.deepStrictEqual(sc('x https://www.googleapis.com/auth/admin.directory.user.john.doe@lms.org.in y'), [], "G3's probe: 'admin.directory.user.john.doe' is dropped");
+  assert.deepStrictEqual(sc('https://www.googleapis.com/auth/admin.directory.user.readonly@lms.org.in'), ['admin.directory.user.readonly'], 'a real scope followed by an address: the name only, the address is never captured');
+  assert.deepStrictEqual(sc('https://www.googleapis.com/auth/admin.directory.user.readonly.jane'), [], 'text glued onto a real scope name');
+  assert.deepStrictEqual(sc('https://www.googleapis.com/auth/admin.directory.user.alias.'), ['admin.directory.user.alias'], 'sentence punctuation is trimmed');
+  assert.deepStrictEqual(sc('needs https://www.googleapis.com/auth/drive, https://www.googleapis.com/auth/gmail.send and https://www.googleapis.com/auth/drive'), ['drive', 'gmail.send'], 'deduped, exact names kept');
+  assert.deepStrictEqual(sc('https://www.googleapis.com/auth/admin.directory.user https://www.googleapis.com/auth/admin.directory.userx https://www.googleapis.com/auth/not.a.scope'), [], 'a prefix of a name, a longer name, an unknown name: dropped');
+  assert.deepStrictEqual(sc('no scopes here for a@lms.org.in'), []);
+  // the fixed list is exactly the roster manifest's scope names (a scope added to the manifest must be added here too)
+  const names = JSON.parse(fs.readFileSync(path.join(__dirname, '../../apps-script/projects.json'), 'utf8')).roster.manifest.oauthScopes.map((x) => x.replace(/^.*\/auth\//, ''));
+  assert.deepStrictEqual([...J(w.ctx.GSA_SCOPE_NAMES)].sort(), [...names].sort(), 'GSA_SCOPE_NAMES = the manifest scope names');
+  const probe = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] }); probe.ctx.AdminDirectory.Users.Aliases.list = () => { throw Object.assign(new Error('Required permissions: https://www.googleapis.com/auth/admin.directory.user.john.doe@lms.org.in'), { name: 'Exception' }); };
+  const pr = J(probe.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))); assert.deepStrictEqual(pr.error_scopes, []); assert.ok(!/john|doe|@/.test(JSON.stringify(pr) + probe.log.join('\n'))); }
 // 7. key-gated and strict: wrong or missing key, bad mode, empty / over-long / malformed code lists
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] });
   for (const bad of [{ codes: ['KEL/25/05/123'] }, { key: 'wrong', codes: ['KEL/25/05/123'] }, null]) assert.deepStrictEqual(J(w.ctx.gameStaffAliases_(bad)), { success: false, error: 'not_authorized' });
