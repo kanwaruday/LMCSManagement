@@ -1,7 +1,7 @@
 // node tests/deploy/test-manifest-merge.js -- deploy.mjs merges a project's declared scopes/services into the REMOTE appsscript.json: add only, never remove, conflicts refused.
 const assert = require('assert'), fs = require('fs'), path = require('path');
 (async () => {
-  const { manifestProblems, mergeManifest, manifestHas, superset, manifestDiffLines } = await import('../../apps-script/manifest-merge.mjs');
+  const { manifestProblems, mergeManifest, manifestHas, superset, manifestDiffLines, pushArgs } = await import('../../apps-script/manifest-merge.mjs');
   const A = 'https://www.googleapis.com/auth/admin.directory.group.readonly', B = 'https://www.googleapis.com/auth/admin.directory.group.member.readonly';
   const add = { oauthScopes: [A, B], enabledAdvancedServices: [{ userSymbol: 'AdminDirectory', serviceId: 'admin', version: 'directory_v1' }] };
   const remote = { timeZone: 'Asia/Kolkata', oauthScopes: ['https://www.googleapis.com/auth/drive', A], webapp: { access: 'ANYONE_ANONYMOUS' } };
@@ -60,5 +60,16 @@ const assert = require('assert'), fs = require('fs'), path = require('path');
   const AL = 'https://www.googleapis.com/auth/admin.directory.user.alias', GS = 'https://www.googleapis.com/auth/gmail.send';
   const dl = manifestDiffLines(mergeManifest({ oauthScopes: [] }, { oauthScopes: [AL, GS, 'https://www.googleapis.com/auth/script.scriptapp'] }));
   assert.ok(dl[0].includes(AL) && /WRITE: can add and remove email aliases on ANY user/.test(dl[0]), dl[0]); assert.ok(/send only; cannot read/.test(dl[1])); assert.strictEqual(dl[2], '  + scope    https://www.googleapis.com/auth/script.scriptapp', 'an unlisted scope prints bare');
+  // clasp push gets --force exactly when the merged manifest changed (clasp 3.4.1 would otherwise skip the whole unattended push at its manifest prompt)
+  assert.deepStrictEqual(pushArgs(true), ['push', '--force']); assert.deepStrictEqual(pushArgs(false), ['push']);
+  assert.deepStrictEqual(pushArgs(mergeManifest(LIVE, add).scopes.length > 0), ['push', '--force'], 'the merge added scopes: force');
+  assert.deepStrictEqual(pushArgs(mergeManifest(live.manifest, add).scopes.length > 0 || mergeManifest(live.manifest, add).services.length > 0), ['push'], 'nothing to add: no force');
+  assert.deepStrictEqual(pushArgs(mergeManifest(LIVE, { enabledAdvancedServices: add.enabledAdvancedServices }).services.length > 0), ['push', '--force'], 'a new service alone changes the manifest too');
+  // deploy.mjs wiring: the push uses pushArgs(manifestChanged), manifestChanged is set ONLY where the merge changed the staged manifest, a declined prompt is an error, and the after-push check pulls the project afresh
+  const dsrc2 = fs.readFileSync(path.join(__dirname, '../../apps-script/deploy.mjs'), 'utf8');
+  assert.ok(/clasp\(stage, \.\.\.pushArgs\(manifestChanged\)\)/.test(dsrc2) && !/clasp\(stage, 'push'/.test(dsrc2), 'the only push goes through pushArgs');
+  assert.strictEqual((dsrc2.match(/manifestChanged = true/g) || []).length, 1); assert.ok(/m\.scopes\.length \|\| m\.services\.length\) \{[^}]*manifestChanged = true/.test(dsrc2), 'set only when the merge added something');
+  assert.ok(/skipping push/i.test(dsrc2), 'a skipped push is an error, never "pushed"');
+  assert.ok(/pullTo\(head\);[\s\S]*manifestHas\(JSON\.parse\(read\(join\(head, 'appsscript\.json'\)\)\), p\.manifest\)/.test(dsrc2) && /const head = mkdtempSync\(/.test(dsrc2), 'the after-push check pulls the project into a NEW temp dir and reads its manifest (not the staged copy)');
   console.log('manifest-merge: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

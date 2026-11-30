@@ -62,3 +62,8 @@ export function manifestHas(manifest, add) {
   const have = new Set(manifest?.oauthScopes ?? []), svc = manifest?.dependencies?.enabledAdvancedServices ?? [];
   return (add?.oauthScopes ?? []).every((s) => have.has(s)) && (add?.enabledAdvancedServices ?? []).every((v) => svc.some((x) => x.userSymbol === v.userSymbol && x.serviceId === v.serviceId && x.version === v.version));
 }
+
+/** the clasp push arguments. clasp 3.4.1 (push.js): when appsscript.json is among the changed files and --force is not given it asks "Manifest file has been updated. Do you want to
+ *  push and overwrite?"; with nobody to answer (not a TTY) the answer is no and the WHOLE push is skipped ("Skipping push.", exit 0). So --force exactly when the merged manifest
+ *  differs from the remote one (we only ever ADD scopes/services to it, see mergeManifest), and never otherwise. */
+export function pushArgs(manifestChanged) { return manifestChanged ? ['push', '--force'] : ['push']; }

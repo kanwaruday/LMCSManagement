@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdtempSync, copyFileSync, re
 import { tmpdir } from 'node:os';
 import { join, dirname, basename, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { manifestProblems, mergeManifest, manifestHas, manifestDiffLines } from './manifest-merge.mjs';
+import { manifestProblems, mergeManifest, manifestHas, manifestDiffLines, pushArgs } from './manifest-merge.mjs';
 
 const args = process.argv.slice(2);
 // --dir <folder> points --check at another folder holding projects.json + .gs files (used by tests/game/test-deploy-check.js)
@@ -103,10 +103,11 @@ function run(key, { push, deploy }) {
   const bad0 = manifestProblems(p.manifest);
   if (bad0.length) throw new Error('projects.json: ' + bad0.join('; '));
   const mfPath = join(stage, 'appsscript.json');
+  let manifestChanged = false;   // true only when the merge ADDED something: then, and only then, clasp push gets --force (it would otherwise skip the whole push, unattended)
   if (p.manifest && existsSync(mfPath)) {
     const m = mergeManifest(JSON.parse(read(mfPath)), p.manifest);
     console.log('manifest (appsscript.json):\n' + manifestDiffLines(m).join('\n'));   // printed on a dry run too, before any --push
-    if (m.scopes.length || m.services.length) { writeFileSync(mfPath, JSON.stringify(m.manifest, null, 2) + '\n'); changed.push('appsscript.json'); }
+    if (m.scopes.length || m.services.length) { writeFileSync(mfPath, JSON.stringify(m.manifest, null, 2) + '\n'); changed.push('appsscript.json'); manifestChanged = true; }
   }
   const retired = (p.retire || []).map((r) => `${r}.gs`).filter((f) => remote.has(f));
   for (const f of retired) unlinkSync(join(stage, f));
@@ -122,8 +123,9 @@ function run(key, { push, deploy }) {
     const f = [...ours].sort()[0];
     writeFileSync(join(stage, f), read(join(stage, f)) + `\n// deploy.mjs: retired ${retired.join(', ')}\n`);
   }
-  const out = clasp(stage, 'push');
+  const out = clasp(stage, ...pushArgs(manifestChanged));
   if (/already up to date/i.test(out)) throw new Error('clasp pushed nothing ("already up to date"); nothing versioned.');
+  if (/skipping push/i.test(out)) throw new Error('clasp skipped the push (the manifest prompt was declined); nothing versioned.');
   // Check HEAD before any version: every file of ours as staged, no retired file left.
   const head = mkdtempSync(join(tmpdir(), `clasp-${key}-head-`));
   pullTo(head);
