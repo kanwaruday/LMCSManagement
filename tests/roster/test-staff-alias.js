@@ -83,6 +83,7 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
     assert.deepStrictEqual([r.unchecked, r.would_add, r.error_classes], [2, 0, { [cls]: 2 }], msg); assert.ok(!/@|person|console\.developers|project 123|surprise/i.test(JSON.stringify(r) + w.log.join('\n')), 'no message text in the reply or the log: ' + cls);
   }
   const ok = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] }); assert.deepStrictEqual(J(ok.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))).error_classes, {}, 'no failure: no classes');
+  { const d = world({ staff: [S('KEL/25/05/123', 'a.b@lms.org.in'), S('KEL/25/05/124', 'cd@lms.org.in')] }); const rd = J(d.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'KEL/25/05/124']))); assert.strictEqual(rd.dotless_auth, 1, 'dotless_auth counts emails with no dot before the @'); assert.deepStrictEqual([rd.error_shape, rd.error_scopes], [{}, []], 'shape and scopes are ALWAYS in the reply, empty when nothing failed'); assert.ok(!/cd@|a\.b/.test(JSON.stringify(rd)), 'count only'); }
   // a lookup that fails on the second call is classed too (Users.get forbidden); a plain 404 is never an error
   const g = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')], getThrows: true }); assert.deepStrictEqual(J(g.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))).error_classes, { quota: 1 });
   const nf = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] }); const rn = J(nf.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))); assert.deepStrictEqual([rn.would_add, rn.error_classes], [1, {}]);
@@ -135,7 +136,7 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   assert.strictEqual(w.inserted.length, 0); assert.strictEqual(w.gets.length, 0, 'no Directory call before the key and the input are checked'); }
 // 8. counts only: the reply and the log carry no code, name or address
 { const w = world({ staff: [S('KEL/25/05/123', 'a.person@lms.org.in')] }); const r = w.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'));
-  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'duplicate_user', 'error_classes', 'error_detail', 'error_scopes', 'error_shape', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
+  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'dotless_auth', 'duplicate_user', 'error_classes', 'error_detail', 'error_scopes', 'error_shape', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
   assert.ok(!/@|kel25|person|KEL\//i.test(JSON.stringify(r) + w.log.join('\n')), 'no address, code or name in the reply or the log'); }
 // 9. house rules: wired into the Roster's doPost behind the key gate; only the alias API writes; no const/let at top level
 assert.ok(!/^(const|let)\s/m.test(src));

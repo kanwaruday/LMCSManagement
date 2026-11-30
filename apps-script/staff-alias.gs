@@ -124,9 +124,10 @@ function gameStaffAliases_(b) {
   if (!codes.length || codes.length > GSA_MAX_CODES || codes.some(function (c) { return !/^[A-Z0-9_\/-]{1,20}$/.test(c); })) return { success: false, error: 'bad_input' };
   const got = gameStaffLogins_({ key: b.key, codes: codes });
   if (!got || !got.success) return { success: false, error: (got && got.error) || 'sheet_shape' };
-  const out = { asked: codes.length, resolved: got.staff.length, no_login: codes.length - got.staff.length, refused_pattern: 0, duplicate_user: 0, would_add: 0, already_present: 0, conflict: 0, unchecked: 0, added: 0, failed: 0 };
+  const out = { asked: codes.length, resolved: got.staff.length, no_login: codes.length - got.staff.length, refused_pattern: 0, duplicate_user: 0, would_add: 0, already_present: 0, conflict: 0, unchecked: 0, added: 0, failed: 0, dotless_auth: 0 };
   const seen = {}, seenUser = {}, errs = {}, detail = {}, shape = {}, scopes = {};
   got.staff.forEach(function (s) {
+    if (String(s.email).split('@')[0].indexOf('.') === -1) out.dotless_auth++;   // a count only: sign-in emails with no dot before the @ (the first.last form is the real one)
     const alias = gsaAlias_(s.code, s.email);
     if (!alias || !GSA_ALIAS_RE.test(alias.split('@')[0]) || seen[alias]) { out.refused_pattern++; return; }   // not the staff shape, or two codes mapping to one address
     const uk = String(s.email).toLowerCase();
