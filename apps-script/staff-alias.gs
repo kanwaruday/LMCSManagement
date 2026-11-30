@@ -82,6 +82,15 @@ function gsaScopesIn_(err) {
   while ((x = re.exec(m)) !== null && out.length < 8) { const n = x[1].replace(/[.-]+$/, ''); if (known[n] && !seen[n]) { seen[n] = true; out.push(n); } }
   return out;
 }
+/** the scope NAMES (from GSA_SCOPE_NAMES only) that THIS running token really carries, read from Google's tokeninfo for the script's own OAuth token: shows what the web app is granted
+ *  (the editor can hold a different grant). [] when it cannot be read. Never the token, never an address. */
+function gsaTokenScopes_() {
+  try {
+    const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo', { method: 'post', payload: { access_token: ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    const have = String(JSON.parse(r.getContentText()).scope || '').split(/\s+/).map(function (u) { return u.replace('https://www.googleapis.com/auth/', ''); });
+    return GSA_SCOPE_NAMES.filter(function (n) { return have.indexOf(n) !== -1; });
+  } catch (e) { return []; }
+}
 function gsaCount_(errs, key) { errs[key] = (errs[key] || 0) + 1; }
 
 /** 'present' (already this user's alias) | 'has_other' (the user already has a DIFFERENT staff-shaped alias) | 'conflict' (the address exists as something else) | 'free' | 'unchecked' (the Directory could not be asked;
@@ -110,7 +119,7 @@ function gsaSelfTest() {
     out.state = gsaState_('zz00_00_0' + me.slice(at).toLowerCase(), me, out.errors, out.detail, out.shape, out.scopes);   // the same call the web path makes for a staff row; the alias cannot exist
   } catch (err) { out.state = 'threw'; gsaCount_(out.detail, gsaDetail_(err, 'selftest')); }
   try { AdminDirectory.Groups.list({ customer: 'my_customer', maxResults: 1 }); } catch (err) { out.groups = gsaClass_(err); gsaCount_(out.detail, gsaDetail_(err, 'groups_list')); }
-  out.scopes = Object.keys(out.scopes);
+  out.scopes = Object.keys(out.scopes); out.token_scopes = gsaTokenScopes_();
   Logger.log('[staff-alias] selftest ' + JSON.stringify(out));
   return out;
 }
@@ -143,6 +152,7 @@ function gameStaffAliases_(b) {
     try { AdminDirectory.Users.Aliases.insert({ alias: alias }, s.email); out.added++; } catch (err) { out.failed++; gsaCount_(errs, gsaClass_(err)); gsaCount_(detail, gsaDetail_(err, 'aliases_insert')); gsaCount_(shape, gsaShape_(err)); gsaScopesIn_(err).forEach(function (n) { scopes[n] = true; }); }
   });
   try { Logger.log('[staff-alias] ' + (live ? 'live ' : 'dry ') + JSON.stringify(out)); } catch (e) { /* never breaks the call */ }
+  out.token_scopes = gsaTokenScopes_();   // which manifest scopes this running token carries (names only)
   out.error_shape = shape;   // {token: count}: a fixed token for the message's shape (perm_required, invalid_arg, request_failed, ... or unknown), never the text
   out.error_scopes = Object.keys(scopes);   // scope NAMES a message mentioned (e.g. 'Required permissions: ...'), fixed Google URLs only
   out.error_detail = detail;   // {'Name:status/call': count}: the exception's name, HTTP status and which call, never a message

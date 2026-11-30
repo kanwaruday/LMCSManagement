@@ -22,6 +22,7 @@ function world(opt = {}) {
       Groups: { get: (k) => { if (dir.groups.has(k)) return { email: k }; throw new Error('Resource Not Found: groupKey'); }, list: () => ({ groups: [] }) },
     },
   };
+  ctx.ScriptApp = { getOAuthToken: () => 'tok' }; ctx.UrlFetchApp = { fetch: () => { if (opt.noToken) throw new Error('x'); return { getContentText: () => JSON.stringify({ scope: (opt.tokenScope || 'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/admin.directory.user.alias evil.me@x') }) }; } };
   vm.createContext(ctx); vm.runInContext(src, ctx);
   return { ctx, inserted, log, dir, gets };
 }
@@ -38,6 +39,7 @@ const S = (code, email) => ({ code, email });
   assert.ok(!w.ctx.GSA_ALIAS_RE.test('kel2794_26') && w.ctx.GSA_ALIAS_RE.test('kel25_05_123')); }
 
 const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, ...(mode ? { mode } : {}) });
+{ const a = world({ staff: [S('KEL/25/05/123', 'a.b@lms.org.in')] }); assert.deepStrictEqual(J(a.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))).token_scopes, ['drive', 'admin.directory.user.alias'], 'whitelisted names only, in manifest order'); assert.deepStrictEqual(J(world({ noToken: true }).ctx.gsaTokenScopes_()), [], 'unreadable = empty'); }
 // 2. dry by default: nothing is written, counts say what a live run would do
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('DUN/23/03/063', 'b@lms.org.in')] });
   const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'DUN/23/03/063'])));
@@ -136,7 +138,7 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   assert.strictEqual(w.inserted.length, 0); assert.strictEqual(w.gets.length, 0, 'no Directory call before the key and the input are checked'); }
 // 8. counts only: the reply and the log carry no code, name or address
 { const w = world({ staff: [S('KEL/25/05/123', 'a.person@lms.org.in')] }); const r = w.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'));
-  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'dotless_auth', 'duplicate_user', 'error_classes', 'error_detail', 'error_scopes', 'error_shape', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
+  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'dotless_auth', 'duplicate_user', 'error_classes', 'error_detail', 'error_scopes', 'error_shape', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'token_scopes', 'unchecked', 'would_add']);
   assert.ok(!/@|kel25|person|KEL\//i.test(JSON.stringify(r) + w.log.join('\n')), 'no address, code or name in the reply or the log'); }
 // 9. house rules: wired into the Roster's doPost behind the key gate; only the alias API writes; no const/let at top level
 assert.ok(!/^(const|let)\s/m.test(src));
