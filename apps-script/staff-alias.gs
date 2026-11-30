@@ -1,0 +1,72 @@
+// staff-alias.gs (Roster project): every staff member below Principal gets their EMPLOYEE CODE as an extra email address on their own Google account
+// (Uday via Jarvis, 30 Nov: "add employee codes as email aliases ... everyone below the principals ... something like kel25_05_123").
+//   code KEL/25/05/123  ->  kel25_05_123@lms.org.in      (lower case, the first "/" dropped, every other "/" an underscore: always TWO underscores;
+//                                                         student ids such as kel2794_26 have ONE, so the two can never collide)
+// Why the Roster and not a one-off script: the Roster already runs as the Workspace super-admin with the AdminDirectory service, so there is no service account, no
+// domain-wide delegation and no new secret; the call is key-gated exactly like af-video / staff-logins (ROSTER_GAME_KEY in the body, afvKeyOk_).
+// WHO is in: Jarvis's private rows file (never committed) decides; this action only receives employee codes (at most 200 a call) and resolves each to its active
+// staff row and sign-in email through gameStaffLogins_ (EmpMaster Status + EmpPersonal AuthEmail). A code with no active row or no email is counted, never guessed.
+// DRY BY DEFAULT: { action:'gameStaffAliases', key, codes:[...], mode?:'dry'|'live' }. Anything but mode:'live' changes nothing. The reply is COUNTS ONLY:
+//   { asked, resolved, no_login, refused_pattern, would_add, already_present, conflict, unchecked, added, failed }
+//   already_present = the alias is already an alias of THAT user (idempotent re-runs land here)
+//   conflict        = the address already exists as a user, a group, or an alias of someone else (never touched)
+//   unchecked       = the Directory could not be asked (quota or error): not added, retry later
+// LIVE adds only would_add rows, one alias per user, and refuses any alias that does not match the pattern. Logs and replies carry no name, code or address.
+// Scope: https://www.googleapis.com/auth/admin.directory.user.alias (projects.json roster.manifest; the owner clicks Allow once).
+// House rule: shared globals are `var X = X || ...`, never const/let at top level.
+
+var GSA_MAX_CODES = GSA_MAX_CODES || 200;   // each code costs up to four Directory calls: a call must finish inside Apps Script's six minutes
+var GSA_ALIAS_RE = GSA_ALIAS_RE || /^[a-z]{2,5}\d{2}_\d{2}_\d{1,5}$/;   // staff aliases: two underscores. Students (kel2794_26) have one.
+
+/** the alias local part for an employee code, or '' when the code does not have the staff shape (KEL/25/05/123) */
+function gsaLocal_(code) {
+  const m = /^([A-Z]{2,5})\/(\d{2})\/(\d{2})\/(\d{1,5})$/.exec(String(code == null ? '' : code).trim().toUpperCase());
+  if (!m) return '';
+  const local = (m[1] + m[2] + '_' + m[3] + '_' + m[4]).toLowerCase();
+  return GSA_ALIAS_RE.test(local) ? local : '';
+}
+
+/** the alias address on the SAME domain as the user's own address, or '' */
+function gsaAlias_(code, email) {
+  const local = gsaLocal_(code), at = String(email || '').lastIndexOf('@');
+  return local && at > 0 ? local + email.slice(at).toLowerCase() : '';
+}
+
+/** 'present' (already this user's alias) | 'conflict' (the address exists as something else) | 'free' | 'unchecked' (the Directory could not be asked) */
+function gsaState_(alias, email) {
+  const is404 = function (err) { return /not found|resource not found|invalid resource id|404/i.test(String(err && err.message || err)); };
+  try {
+    const mine = AdminDirectory.Users.Aliases.list(email).aliases || [];
+    if (mine.some(function (a) { return String(a.alias || '').toLowerCase() === alias; })) return 'present';
+  } catch (err) { return 'unchecked'; }
+  try { AdminDirectory.Users.get(alias); return 'conflict'; } catch (err) { if (!is404(err)) return 'unchecked'; }       // a user, or an alias of any user
+  try { AdminDirectory.Groups.get(alias); return 'conflict'; } catch (err2) { if (!is404(err2)) return 'unchecked'; }     // a group (or a group's alias)
+  return 'free';
+}
+
+function gameStaffAliases_(b) {
+  if (!b || !afvKeyOk_(b.key)) return { success: false, error: 'not_authorized' };
+  if (b.mode !== undefined && b.mode !== 'dry' && b.mode !== 'live') return { success: false, error: 'bad_input' };
+  const live = b.mode === 'live';
+  const codes = Array.isArray(b.codes) ? b.codes.map(function (c) { return String(c == null ? '' : c).trim().toUpperCase(); }) : [];
+  if (!codes.length || codes.length > GSA_MAX_CODES || codes.some(function (c) { return !/^[A-Z0-9_\/-]{1,20}$/.test(c); })) return { success: false, error: 'bad_input' };
+  const got = gameStaffLogins_({ key: b.key, codes: codes });
+  if (!got || !got.success) return { success: false, error: (got && got.error) || 'sheet_shape' };
+  const out = { asked: codes.length, resolved: got.staff.length, no_login: codes.length - got.staff.length, refused_pattern: 0, would_add: 0, already_present: 0, conflict: 0, unchecked: 0, added: 0, failed: 0 };
+  const seen = {};
+  got.staff.forEach(function (s) {
+    const alias = gsaAlias_(s.code, s.email);
+    if (!alias || !GSA_ALIAS_RE.test(alias.split('@')[0]) || seen[alias]) { out.refused_pattern++; return; }   // not the staff shape, or two codes mapping to one address
+    seen[alias] = true;
+    const st = gsaState_(alias, s.email);
+    if (st === 'present') { out.already_present++; return; }
+    if (st === 'conflict') { out.conflict++; return; }
+    if (st === 'unchecked') { out.unchecked++; return; }
+    out.would_add++;
+    if (!live) return;
+    try { AdminDirectory.Users.Aliases.insert({ alias: alias }, s.email); out.added++; } catch (err) { out.failed++; }
+  });
+  try { Logger.log('[staff-alias] ' + (live ? 'live ' : 'dry ') + JSON.stringify(out)); } catch (e) { /* never breaks the call */ }
+  out.success = true; out.mode = live ? 'live' : 'dry';
+  return out;
+}

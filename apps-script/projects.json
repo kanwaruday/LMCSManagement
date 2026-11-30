@@ -30,7 +30,7 @@
       "compliance-report",
       "salary",
       "supporting-charge",
-    "classic-base"
+      "classic-base"
     ]
   },
   "roster": {
@@ -57,10 +57,35 @@
       "msg-file",
       "hr-file",
       "staff-logins",
+      "staff-alias",
       "../assets/game/bus-chain.js",
       "supporting-charge",
-    "classic-base"
-    ]
+      "classic-base"
+    ],
+    "manifest": {
+      "oauthScopes": [
+        "https://www.googleapis.com/auth/spreadsheets",
+        "https://www.googleapis.com/auth/drive",
+        "https://www.googleapis.com/auth/script.external_request",
+        "https://www.googleapis.com/auth/script.scriptapp",
+        "https://www.googleapis.com/auth/admin.directory.user.alias",
+        "https://www.googleapis.com/auth/admin.directory.group.readonly",
+        "https://www.googleapis.com/auth/admin.directory.group.member.readonly",
+        "https://www.googleapis.com/auth/gmail.send"
+      ],
+      "enabledAdvancedServices": [
+        {
+          "userSymbol": "AdminDirectory",
+          "serviceId": "admin",
+          "version": "directory_v1"
+        },
+        {
+          "userSymbol": "Gmail",
+          "serviceId": "gmail",
+          "version": "v1"
+        }
+      ]
+    }
   },
   "payroll": {
     "name": "LMCS Payroll Backend",
@@ -93,7 +118,7 @@
       "../coordinator/transport-rank.js",
       "../assets/game/bus-chain.js",
       "supporting-charge",
-    "classic-base"
+      "classic-base"
     ]
   },
   "chapter": {
@@ -180,7 +205,7 @@
       "driver-token",
       "../assets/game/bus-chain.js",
       "supporting-charge",
-    "classic-base"
+      "classic-base"
     ]
   }
 }

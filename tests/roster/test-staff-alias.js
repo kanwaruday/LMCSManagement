@@ -1,0 +1,87 @@
+// node tests/roster/test-staff-alias.js -- staff-alias.gs: the employee-code alias rule, the dry-by-default action, conflicts, idempotence, counts only. Synthetic codes and addresses.
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
+const src = fs.readFileSync(path.join(__dirname, '../../apps-script/staff-alias.gs'), 'utf8');
+const KEY = 'k'.repeat(40);
+
+function world(opt = {}) {
+  const staff = opt.staff || [], inserted = [], log = [], gets = [];
+  const dir = { users: new Map(opt.users || []), groups: new Set(opt.groups || []), aliases: new Map(Object.entries(opt.aliases || {})) };   // users: primary -> true; aliases: primary -> [alias]
+  const notFound = () => new Error('Resource Not Found: userKey');
+  const ctx = {
+    Logger: { log: (s) => log.push(String(s)) },
+    afvKeyOk_: (k) => k === KEY,
+    gameStaffLogins_: (b) => ({ success: true, staff: staff.filter((s) => b.codes.includes(s.code)) }),
+    AdminDirectory: {
+      Users: {
+        Aliases: {
+          list: (email) => { if (opt.listThrows) throw new Error('Quota exceeded'); return { aliases: (dir.aliases.get(email) || []).map((a) => ({ alias: a })) }; },
+          insert: (o, email) => { if (opt.insertThrows === o.alias) throw new Error('Entity already exists.'); inserted.push([email, o.alias]); dir.aliases.set(email, [...(dir.aliases.get(email) || []), o.alias]); return o; },
+        },
+        get: (k) => { gets.push(k); if (opt.getThrows) throw new Error('Quota exceeded'); if (dir.users.has(k)) return { primaryEmail: k }; for (const [u, al] of dir.aliases) if (al.includes(k)) return { primaryEmail: u }; throw notFound(); },
+      },
+      Groups: { get: (k) => { if (dir.groups.has(k)) return { email: k }; throw new Error('Resource Not Found: groupKey'); } },
+    },
+  };
+  vm.createContext(ctx); vm.runInContext(src, ctx);
+  return { ctx, inserted, log, dir, gets };
+}
+const J = (x) => JSON.parse(JSON.stringify(x));
+const S = (code, email) => ({ code, email });
+
+// 1. the rule: lower case, first "/" dropped, the rest "_": always two underscores; anything else is refused
+{ const w = world();
+  for (const [code, local] of [['KEL/25/05/123', 'kel25_05_123'], ['DUN/23/03/063', 'dun23_03_063'], ['kel/25/05/123', 'kel25_05_123'], [' NCM/24/09/082 ', 'ncm24_09_082'], ['SAY/26/01/7', 'say26_01_7']]) assert.strictEqual(w.ctx.gsaLocal_(code), local, code);
+  for (const bad of ['', null, 'KEL', 'KEL/25/05', 'KEL/25/05/123/1', 'KEL/2/05/123', 'KEL/25/5/123', '1EL/25/05/123', 'KEL/25/05/ABC', 'KEL/25/05/1234567', 'KEL-25-05-123', 'kel2794_26', 'KEL/25/05/123@x', 'KELLYS/25/05/123']) assert.strictEqual(w.ctx.gsaLocal_(bad), '', 'refused: ' + bad);
+  assert.strictEqual(w.ctx.gsaAlias_('KEL/25/05/123', 'a.b@lms.org.in'), 'kel25_05_123@lms.org.in'); assert.strictEqual(w.ctx.gsaAlias_('KEL/25/05/123', 'a.b@other.test'), 'kel25_05_123@other.test', 'same domain as the user');
+  assert.strictEqual(w.ctx.gsaAlias_('KEL/25/05/123', 'no-at'), '');
+  // two underscores for staff, one for students: a student id can never be a staff alias
+  assert.ok(!w.ctx.GSA_ALIAS_RE.test('kel2794_26') && w.ctx.GSA_ALIAS_RE.test('kel25_05_123')); }
+
+const asked = (codes, mode) => ({ key: KEY, codes, ...(mode ? { mode } : {}) });
+// 2. dry by default: nothing is written, counts say what a live run would do
+{ const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('DUN/23/03/063', 'b@lms.org.in')] });
+  const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'DUN/23/03/063'])));
+  assert.deepStrictEqual([r.success, r.mode, r.asked, r.resolved, r.would_add, r.added], [true, 'dry', 2, 2, 2, 0]); assert.strictEqual(w.inserted.length, 0);
+  assert.strictEqual(J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'dry'))).mode, 'dry'); assert.strictEqual(w.inserted.length, 0); }
+// 3. live adds only would_add rows, one alias per user, and a second run is idempotent (already_present, nothing added)
+{ const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('DUN/23/03/063', 'b@lms.org.in')] });
+  const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'DUN/23/03/063'], 'live')));
+  assert.deepStrictEqual([r.mode, r.would_add, r.added, r.failed], ['live', 2, 2, 0]); assert.deepStrictEqual(w.inserted, [['a@lms.org.in', 'kel25_05_123@lms.org.in'], ['b@lms.org.in', 'dun23_03_063@lms.org.in']]);
+  const again = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'DUN/23/03/063'], 'live')));
+  assert.deepStrictEqual([again.already_present, again.would_add, again.added], [2, 0, 0]); assert.strictEqual(w.inserted.length, 2, 'nothing added twice'); }
+// 4. conflicts: the address already exists as another user, as someone else's alias, or as a group: counted, never touched
+{ const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('KEL/25/05/124', 'b@lms.org.in'), S('KEL/25/05/125', 'c@lms.org.in'), S('KEL/25/05/126', 'd@lms.org.in')],
+    users: [['kel25_05_123@lms.org.in', true]], aliases: { 'other@lms.org.in': ['kel25_05_124@lms.org.in'] }, groups: ['kel25_05_125@lms.org.in'] });
+  const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'KEL/25/05/124', 'KEL/25/05/125', 'KEL/25/05/126'], 'live')));
+  assert.deepStrictEqual([r.conflict, r.would_add, r.added], [3, 1, 1]); assert.deepStrictEqual(w.inserted, [['d@lms.org.in', 'kel25_05_126@lms.org.in']], 'only the free one was added'); }
+// 5. codes that cannot be resolved or do not have the staff shape: counted, never guessed; two codes mapping to one address: one wins
+{ const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('TST/1/2/3', 'z@lms.org.in'), S('KEL/25/05/123', 'dup@lms.org.in')] });
+  const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'NOPE/25/05/999', 'TST/1/2/3'], 'live')));
+  assert.deepStrictEqual([r.asked, r.resolved, r.no_login, r.refused_pattern], [3, 3, 0, 1 + 1]); assert.strictEqual(w.inserted.length, 1);   // TST/1/2/3 is not the staff shape; the duplicate code collides
+  const w2 = world({ staff: [] }); const r2 = J(w2.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'))); assert.deepStrictEqual([r2.resolved, r2.no_login, r2.would_add, w2.inserted.length], [0, 1, 0, 0]); }
+// 6. a Directory that cannot be asked: unchecked, not added; a failed insert is counted, the run goes on
+{ const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')], listThrows: true }); const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'))); assert.deepStrictEqual([r.unchecked, r.would_add, w.inserted.length], [1, 0, 0]);
+  const w2 = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')], getThrows: true }); const r2 = J(w2.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'))); assert.deepStrictEqual([r2.unchecked, w2.inserted.length], [1, 0], 'a lookup error is never read as "free"');
+  const w3 = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('KEL/25/05/124', 'b@lms.org.in')], insertThrows: 'kel25_05_123@lms.org.in' }); const r3 = J(w3.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'KEL/25/05/124'], 'live')));
+  assert.deepStrictEqual([r3.would_add, r3.added, r3.failed], [2, 1, 1]); }
+// 7. key-gated and strict: wrong or missing key, bad mode, empty / over-long / malformed code lists
+{ const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] });
+  for (const bad of [{ codes: ['KEL/25/05/123'] }, { key: 'wrong', codes: ['KEL/25/05/123'] }, null]) assert.deepStrictEqual(J(w.ctx.gameStaffAliases_(bad)), { success: false, error: 'not_authorized' });
+  for (const bad of [{ key: KEY, codes: [] }, { key: KEY }, { key: KEY, codes: 'KEL/25/05/123' }, { key: KEY, codes: Array.from({ length: 201 }, (_, i) => 'KEL/25/05/' + i) }, { key: KEY, codes: ['KEL/25/05/123 ; DROP'] }, { key: KEY, codes: ['KEL/25/05/123'], mode: 'LIVE' }, { key: KEY, codes: ['KEL/25/05/123'], mode: true }])
+    assert.deepStrictEqual(J(w.ctx.gameStaffAliases_(bad)), { success: false, error: 'bad_input' }, JSON.stringify(bad).slice(0, 60));
+  assert.strictEqual(w.inserted.length, 0); assert.strictEqual(w.gets.length, 0, 'no Directory call before the key and the input are checked'); }
+// 8. counts only: the reply and the log carry no code, name or address
+{ const w = world({ staff: [S('KEL/25/05/123', 'a.person@lms.org.in')] }); const r = w.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'));
+  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
+  assert.ok(!/@|kel25|person|KEL\//i.test(JSON.stringify(r) + w.log.join('\n')), 'no address, code or name in the reply or the log'); }
+// 9. house rules: wired into the Roster's doPost behind the key gate; only the alias API writes; no const/let at top level
+assert.ok(!/^(const|let)\s/m.test(src));
+assert.ok(/body\.action === 'gameStaffAliases'\) return staffJsonOut_\(gameStaffAliases_\(body\)\)/.test(fs.readFileSync(path.join(__dirname, '../../apps-script/employee-roster.gs'), 'utf8')), 'dispatched from doPost');
+assert.ok(!/AdminDirectory\.(Users\.(insert|patch|update|remove|makeAdmin)|Groups\.(insert|patch|update|remove)|Members)/.test(src.replace(/^\s*\/\/.*$/gm, '')), 'only Users.Aliases.insert writes');
+const pj = JSON.parse(fs.readFileSync(path.join(__dirname, '../../apps-script/projects.json'), 'utf8'));
+assert.ok(pj.roster.files.includes('staff-alias'));
+// the roster manifest: EXACTLY what is live (spreadsheets, drive, external_request, scriptapp) + the four new ones, nothing from the never-live repo manifest
+const G = 'https://www.googleapis.com/auth/';
+assert.deepStrictEqual(pj.roster.manifest.oauthScopes, ['spreadsheets', 'drive', 'script.external_request', 'script.scriptapp', 'admin.directory.user.alias', 'admin.directory.group.readonly', 'admin.directory.group.member.readonly', 'gmail.send'].map((x) => G + x));
+assert.deepStrictEqual(pj.roster.manifest.enabledAdvancedServices.map((x) => x.userSymbol), ['AdminDirectory', 'Gmail']);
+console.log('staff-alias: ok');
