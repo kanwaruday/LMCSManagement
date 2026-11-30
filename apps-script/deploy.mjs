@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync, readdirSync, mkdtempSync, copyFileSync, re
 import { tmpdir } from 'node:os';
 import { join, dirname, basename, resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { manifestProblems, mergeManifest, manifestHas, manifestDiffLines } from './manifest-merge.mjs';
 
 const args = process.argv.slice(2);
 // --dir <folder> points --check at another folder holding projects.json + .gs files (used by tests/game/test-deploy-check.js)
@@ -64,6 +65,7 @@ function check() {
   for (const p of Object.values(projects)) for (const f of p.files) if (!f.includes('/')) count[f] = (count[f] || 0) + 1;
   const bad = [
     ...sharedProblems(),
+    ...Object.entries(projects).flatMap(([k, p]) => manifestProblems(p.manifest).map((m) => `${k}: ${m}`)),
     ...onDisk.filter((f) => !count[f]).map((f) => `unmapped: ${f}.gs`),
     ...Object.keys(count).filter((f) => !onDisk.includes(f)).map((f) => `missing on disk: ${f}.gs`),
     ...Object.keys(count).filter((f) => count[f] > 1 && !shared.includes(f)).map((f) => `mapped twice: ${f}.gs`),
@@ -97,6 +99,15 @@ function run(key, { push, deploy }) {
     else changed.push(f);
     copyFileSync(src[f], dst);
   }
+  // the manifest: the remote one is kept; what projects.json "manifest" declares (scopes, advanced services) is merged in, never removed
+  const bad0 = manifestProblems(p.manifest);
+  if (bad0.length) throw new Error('projects.json: ' + bad0.join('; '));
+  const mfPath = join(stage, 'appsscript.json');
+  if (p.manifest && existsSync(mfPath)) {
+    const m = mergeManifest(JSON.parse(read(mfPath)), p.manifest);
+    console.log('manifest (appsscript.json):\n' + manifestDiffLines(m).join('\n'));   // printed on a dry run too, before any --push
+    if (m.scopes.length || m.services.length) { writeFileSync(mfPath, JSON.stringify(m.manifest, null, 2) + '\n'); changed.push('appsscript.json'); }
+  }
   const retired = (p.retire || []).map((r) => `${r}.gs`).filter((f) => remote.has(f));
   for (const f of retired) unlinkSync(join(stage, f));
   const remoteOnly = [...remote].filter((f) => !ours.has(f) && !retired.includes(f));
@@ -118,6 +129,7 @@ function run(key, { push, deploy }) {
   pullTo(head);
   const headBad = [
     ...retired.filter((f) => existsSync(join(head, f))).map((f) => `${f} is still in the project`),
+    ...(p.manifest && existsSync(join(head, 'appsscript.json')) && !manifestHas(JSON.parse(read(join(head, 'appsscript.json'))), p.manifest) ? ['appsscript.json in the project lacks the declared scopes or services'] : []),
     ...[...ours].filter((f) => !existsSync(join(head, f)) || read(join(head, f)) !== read(join(stage, f))).map((f) => `${f} in the project differs from what was pushed`),
   ];
   if (headBad.length) throw new Error('after push: ' + headBad.join('; ') + '. Nothing versioned.');
