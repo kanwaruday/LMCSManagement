@@ -19,7 +19,7 @@ function world(opt = {}) {
         },
         get: (k) => { gets.push(k); if (opt.getThrows) throw new Error('Quota exceeded'); if (dir.users.has(k)) return { primaryEmail: k }; for (const [u, al] of dir.aliases) if (al.includes(k)) return { primaryEmail: u }; throw notFound(); },
       },
-      Groups: { get: (k) => { if (dir.groups.has(k)) return { email: k }; throw new Error('Resource Not Found: groupKey'); } },
+      Groups: { get: (k) => { if (dir.groups.has(k)) return { email: k }; throw new Error('Resource Not Found: groupKey'); }, list: () => ({ groups: [] }) },
     },
   };
   vm.createContext(ctx); vm.runInContext(src, ctx);
@@ -86,9 +86,21 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   // a lookup that fails on the second call is classed too (Users.get forbidden); a plain 404 is never an error
   const g = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')], getThrows: true }); assert.deepStrictEqual(J(g.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))).error_classes, { quota: 1 });
   const nf = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] }); const rn = J(nf.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))); assert.deepStrictEqual([rn.would_add, rn.error_classes], [1, {}]);
-  // the editor self test: a CLASS per service in the log, never an address, nothing written
-  const st = world(); st.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'admin.person@lms.org.in' }) }; st.ctx.AdminDirectory.Groups.list = () => { throw new Error('Not Authorized to access this resource/api'); };
-  assert.deepStrictEqual(J(st.ctx.gsaSelfTest()), { users: 'ok', groups: 'forbidden' }); assert.ok(!/@|person/.test(st.log.join('\n')), 'the self test logs classes only'); assert.strictEqual(st.inserted.length, 0);
+  // the editor self test runs EXACTLY the web path's helper (gsaState_) on one synthetic address and logs state + classes + safe detail, never an address
+  const mk = (over = {}) => { const w = world(over); w.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'admin.person@lms.org.in' }) }; return w; };
+  const st = mk(); const r0 = J(st.ctx.gsaSelfTest()); assert.deepStrictEqual([r0.state, r0.errors, r0.detail, r0.groups], ['free', {}, {}, 'ok']); assert.ok(!/@|person/.test(st.log.join('\n')), 'the self test logs no address'); assert.strictEqual(st.inserted.length, 0);
+  assert.ok(st.gets.some((k) => /^zz00_00_0@lms\.org\.in$/.test(k)), 'it looked up the synthetic alias, exactly as the web path looks up a staff alias');
+  const stub = mk(); stub.ctx.gsaState_ = (a, e, errs, det) => { stub.called = [a, e]; return 'free'; }; stub.ctx.gsaSelfTest(); assert.deepStrictEqual(stub.called, ['zz00_00_0@lms.org.in', 'admin.person@lms.org.in'], 'the self test calls gsaState_ (the same helper)');
+  const bad = mk(); bad.ctx.AdminDirectory.Users.get = () => { const e = new Error('Not Authorized to access this resource/api for admin.person@lms.org.in'); e.name = 'GoogleJsonResponseException'; e.details = { code: 403 }; throw e; };
+  const r1 = J(bad.ctx.gsaSelfTest()); assert.deepStrictEqual([r1.state, r1.errors, r1.detail], ['unchecked', { forbidden: 1 }, { 'GoogleJsonResponseException:403/users_get': 1 }]); assert.ok(!/@|person/.test(JSON.stringify(r1) + bad.log.join('\n')));
+  const gl = mk(); gl.ctx.AdminDirectory.Groups.list = () => { throw new Error('Not Authorized to access this resource/api'); }; const r2 = J(gl.ctx.gsaSelfTest()); assert.deepStrictEqual([r2.state, r2.groups], ['free', 'forbidden']);
+  // the web path's reply carries the same fingerprints: name, status, and which call; a ReferenceError has status 0; a bare 4xx in the message is read; a plain 404 on the address is NOT an error
+  const ref = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] }); ref.ctx.AdminDirectory.Users.Aliases.list = () => { throw new ReferenceError('GSA_X is not defined'); };
+  const rr = J(ref.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))); assert.deepStrictEqual([rr.unchecked, rr.error_detail, rr.error_classes], [1, { 'ReferenceError:0/aliases_list': 1 }, { other: 1 }]);
+  const four = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] }); four.ctx.AdminDirectory.Groups.get = () => { const e = new Error('Invalid Input: groupKey (400)'); throw e; };
+  assert.deepStrictEqual(J(four.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))).error_detail, { 'Error:400/groups_get': 1 });
+  const healthy = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] }); assert.deepStrictEqual(J(healthy.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))).error_detail, {}, 'the two expected 404s of a free address are not errors');
+  assert.ok(!/@|person|surprise|Invalid Input/.test(JSON.stringify(J(four.ctx.gameStaffAliases_(asked(['KEL/25/05/123'])))) ), 'no message text or address in the reply');
 }
 // 7. key-gated and strict: wrong or missing key, bad mode, empty / over-long / malformed code lists
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] });
@@ -98,7 +110,7 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   assert.strictEqual(w.inserted.length, 0); assert.strictEqual(w.gets.length, 0, 'no Directory call before the key and the input are checked'); }
 // 8. counts only: the reply and the log carry no code, name or address
 { const w = world({ staff: [S('KEL/25/05/123', 'a.person@lms.org.in')] }); const r = w.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'));
-  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'duplicate_user', 'error_classes', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
+  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'duplicate_user', 'error_classes', 'error_detail', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
   assert.ok(!/@|kel25|person|KEL\//i.test(JSON.stringify(r) + w.log.join('\n')), 'no address, code or name in the reply or the log'); }
 // 9. house rules: wired into the Roster's doPost behind the key gate; only the alias API writes; no const/let at top level
 assert.ok(!/^(const|let)\s/m.test(src));

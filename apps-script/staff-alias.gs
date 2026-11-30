@@ -52,29 +52,43 @@ function gsaClass_(err) {
   return 'other';
 }
 
+/** a SAFE fingerprint of an exception for the dry reply: its NAME (letters only), its HTTP status when it has one (digits only), and WHICH call failed (a fixed label). Never the message
+ *  (messages can carry an address). e.g. 'GoogleJsonResponseException:403/users_get', 'ReferenceError:0/aliases_list'. The status comes from err.details.code (Apps Script's
+ *  GoogleJsonResponseException) or a bare 3-digit 4xx/5xx in the message; 0 when none. */
+function gsaDetail_(err, call) {
+  const name = String(err && err.name || 'Error').replace(/[^A-Za-z]/g, '').slice(0, 40) || 'Error';
+  let code = err && err.details && err.details.code != null ? String(err.details.code).replace(/\D/g, '').slice(0, 3) : '';
+  if (!code) { const m = /\b([45]\d\d)\b/.exec(String(err && err.message || '')); code = m ? m[1] : '0'; }
+  return name + ':' + code + '/' + call;
+}
+function gsaCount_(errs, key) { errs[key] = (errs[key] || 0) + 1; }
+
 /** 'present' (already this user's alias) | 'has_other' (the user already has a DIFFERENT staff-shaped alias) | 'conflict' (the address exists as something else) | 'free' | 'unchecked' (the Directory could not be asked;
  *  its error class is counted in errs, never its message) */
-function gsaState_(alias, email, errs) {
-  const miss = function (err) { const c = gsaClass_(err); if (c === 'not_found') return false; errs[c] = (errs[c] || 0) + 1; return true; };   // true = a real failure (counted); a 404 means "does not exist"
+function gsaState_(alias, email, errs, detail) {
+  detail = detail || {};
+  const miss = function (err, call) { const c = gsaClass_(err); if (c === 'not_found' && call !== 'aliases_list') return false;   /* a 404 on the address itself = it does not exist: expected, not an error */ gsaCount_(detail, gsaDetail_(err, call)); if (c === 'not_found') return false; gsaCount_(errs, c); return true; };   // true = a real failure (counted); a 404 means "does not exist"
   try {
     const mine = AdminDirectory.Users.Aliases.list(email).aliases || [];
     const names = mine.map(function (a) { return String(a.alias || '').toLowerCase(); });
     if (names.indexOf(alias) !== -1) return 'present';
     if (names.some(function (n) { return GSA_ALIAS_RE.test(n.split('@')[0]); })) return 'has_other';   // ONE staff alias per user across runs: this account already has a different employee-code alias
-  } catch (err) { if (!miss(err)) errs.not_found = (errs.not_found || 0) + 1; return 'unchecked'; }   // the user itself was not found: unchecked too
-  try { AdminDirectory.Users.get(alias); return 'conflict'; } catch (err) { if (miss(err)) return 'unchecked'; }       // a user, or an alias of any user
-  try { AdminDirectory.Groups.get(alias); return 'conflict'; } catch (err2) { if (miss(err2)) return 'unchecked'; }     // a group (or a group's alias)
+  } catch (err) { if (!miss(err, 'aliases_list')) gsaCount_(errs, 'not_found'); return 'unchecked'; }   // the user itself was not found: unchecked too
+  try { AdminDirectory.Users.get(alias); return 'conflict'; } catch (err) { if (miss(err, 'users_get')) return 'unchecked'; }       // a user, or an alias of any user
+  try { AdminDirectory.Groups.get(alias); return 'conflict'; } catch (err2) { if (miss(err2, 'groups_get')) return 'unchecked'; }     // a group (or a group's alias)
   return 'free';
 }
 
-/** Run from the script editor (not callable from outside): one harmless read of each Directory service, so the consent screen appears and the answer is a CLASS in the log
- *  ('ok', 'not_enabled', 'auth', 'forbidden', ...), never an address. Reads the first group name only to prove the call works; nothing is written. */
+/** Run from the script editor (not callable from outside): runs EXACTLY the helper the web path uses (gsaState_) on ONE synthetic address that does not exist, for the running
+ *  admin's own account, plus one group page. Logs states, classes and the safe detail fingerprints, never an address. 'free' with no detail = the web path's lookups all work.
+ *  Nothing is written. Also makes Google show the consent screen. */
 function gsaSelfTest() {
-  const out = {};
-  [['users', function () { return AdminDirectory.Users.Aliases.list(Session.getEffectiveUser().getEmail()); }],
-   ['groups', function () { return AdminDirectory.Groups.list({ customer: 'my_customer', maxResults: 1 }); }]].forEach(function (t) {
-    try { t[1](); out[t[0]] = 'ok'; } catch (err) { out[t[0]] = gsaClass_(err); }
-  });
+  const out = { state: '', errors: {}, detail: {}, groups: 'ok' };
+  try {
+    const me = String(Session.getEffectiveUser().getEmail()), at = me.lastIndexOf('@');
+    out.state = gsaState_('zz00_00_0' + me.slice(at).toLowerCase(), me, out.errors, out.detail);   // the same call the web path makes for a staff row; the alias cannot exist
+  } catch (err) { out.state = 'threw'; gsaCount_(out.detail, gsaDetail_(err, 'selftest')); }
+  try { AdminDirectory.Groups.list({ customer: 'my_customer', maxResults: 1 }); } catch (err) { out.groups = gsaClass_(err); gsaCount_(out.detail, gsaDetail_(err, 'groups_list')); }
   Logger.log('[staff-alias] selftest ' + JSON.stringify(out));
   return out;
 }
@@ -89,23 +103,24 @@ function gameStaffAliases_(b) {
   const got = gameStaffLogins_({ key: b.key, codes: codes });
   if (!got || !got.success) return { success: false, error: (got && got.error) || 'sheet_shape' };
   const out = { asked: codes.length, resolved: got.staff.length, no_login: codes.length - got.staff.length, refused_pattern: 0, duplicate_user: 0, would_add: 0, already_present: 0, conflict: 0, unchecked: 0, added: 0, failed: 0 };
-  const seen = {}, seenUser = {}, errs = {};
+  const seen = {}, seenUser = {}, errs = {}, detail = {};
   got.staff.forEach(function (s) {
     const alias = gsaAlias_(s.code, s.email);
     if (!alias || !GSA_ALIAS_RE.test(alias.split('@')[0]) || seen[alias]) { out.refused_pattern++; return; }   // not the staff shape, or two codes mapping to one address
     const uk = String(s.email).toLowerCase();
     if (seenUser[uk]) { out.duplicate_user++; return; }   // ONE alias per user: a second code for the same account (any letter case) is counted, never added
     seen[alias] = true; seenUser[uk] = true;
-    const st = gsaState_(alias, s.email, errs);
+    const st = gsaState_(alias, s.email, errs, detail);
     if (st === 'present') { out.already_present++; return; }
     if (st === 'has_other') { out.duplicate_user++; return; }   // counted like a second code in the same call, never a second alias
     if (st === 'conflict') { out.conflict++; return; }
     if (st === 'unchecked') { out.unchecked++; return; }
     out.would_add++;
     if (!live) return;
-    try { AdminDirectory.Users.Aliases.insert({ alias: alias }, s.email); out.added++; } catch (err) { out.failed++; const c = gsaClass_(err); errs[c] = (errs[c] || 0) + 1; }
+    try { AdminDirectory.Users.Aliases.insert({ alias: alias }, s.email); out.added++; } catch (err) { out.failed++; gsaCount_(errs, gsaClass_(err)); gsaCount_(detail, gsaDetail_(err, 'aliases_insert')); }
   });
   try { Logger.log('[staff-alias] ' + (live ? 'live ' : 'dry ') + JSON.stringify(out)); } catch (e) { /* never breaks the call */ }
+  out.error_detail = detail;   // {'Name:status/call': count}: the exception's name, HTTP status and which call, never a message
   out.error_classes = errs;   // {class: count} from the fixed list in gsaClass_; empty when every Directory call worked
   out.success = true; out.mode = live ? 'live' : 'dry';
   return out;
