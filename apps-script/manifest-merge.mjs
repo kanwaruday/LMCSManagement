@@ -26,9 +26,16 @@ export function superset(a, b) {
   return a === b;
 }
 
+/** plain words for the scopes the owner is asked to Allow, printed next to the URL in the dry diff (a scope not listed prints bare) */
+export const SCOPE_NOTES = {
+  'https://www.googleapis.com/auth/admin.directory.user.alias': 'WRITE: can add and remove email aliases on ANY user of the domain',
+  'https://www.googleapis.com/auth/gmail.send': 'send email as the owner (send only; cannot read, change or delete mail)',
+  'https://www.googleapis.com/auth/admin.directory.group.readonly': 'read-only: list the domain\'s Google Groups',
+  'https://www.googleapis.com/auth/admin.directory.group.member.readonly': 'read-only: list the members of Google Groups',
+};
 /** the human diff deploy.mjs prints before any push: one line per added scope / service, and an explicit "removes nothing" */
 export function manifestDiffLines(res) {
-  const lines = [...res.scopes.map((s) => `  + scope    ${s}`), ...res.services.map((v) => `  + service  ${v}`)];
+  const lines = [...res.scopes.map((s) => `  + scope    ${s}${SCOPE_NOTES[s] ? '   <- ' + SCOPE_NOTES[s] : ''}`), ...res.services.map((v) => `  + service  ${v}`)];
   return lines.length ? [...lines, '  (nothing is removed or changed in the remote manifest; the owner clicks Allow once)'] : ['  no change to the remote manifest'];
 }
 

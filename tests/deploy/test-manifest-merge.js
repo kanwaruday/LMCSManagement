@@ -52,9 +52,13 @@ const assert = require('assert'), fs = require('fs'), path = require('path');
   // the guard itself: superset is false the moment anything is missing or changed
   assert.ok(superset({ a: [1, { b: 2 }] }, { a: [{ b: 2, c: 3 }, 1], z: 1 }) && !superset({ a: [1, 2] }, { a: [1] }) && !superset({ a: 1 }, { a: 2 }) && !superset({ a: { b: 1 } }, { a: {} }) && !superset({ a: 1 }, {}));
   // the dry diff prints every change before any push
-  assert.deepStrictEqual(manifestDiffLines(live), ['  + scope    ' + A, '  + scope    ' + B, '  + service  AdminDirectory', '  (nothing is removed or changed in the remote manifest; the owner clicks Allow once)']);
+  assert.deepStrictEqual(manifestDiffLines(live), ['  + scope    ' + A + '   <- read-only: list the domain\'s Google Groups', '  + scope    ' + B + '   <- read-only: list the members of Google Groups', '  + service  AdminDirectory', '  (nothing is removed or changed in the remote manifest; the owner clicks Allow once)']);
   assert.deepStrictEqual(manifestDiffLines(mergeManifest(live.manifest, add)), ['  no change to the remote manifest']);
   const dsrc = fs.readFileSync(path.join(__dirname, '../../apps-script/deploy.mjs'), 'utf8');
   assert.ok(dsrc.indexOf('manifestDiffLines(m)') > -1 && dsrc.indexOf('manifestDiffLines(m)') < dsrc.indexOf("if (!push) return console.log('dry run"), 'the manifest diff is printed before the dry-run exit and before any push');
+  // the user-alias WRITE scope is named plainly, and so is send-only mail
+  const AL = 'https://www.googleapis.com/auth/admin.directory.user.alias', GS = 'https://www.googleapis.com/auth/gmail.send';
+  const dl = manifestDiffLines(mergeManifest({ oauthScopes: [] }, { oauthScopes: [AL, GS, 'https://www.googleapis.com/auth/script.scriptapp'] }));
+  assert.ok(dl[0].includes(AL) && /WRITE: can add and remove email aliases on ANY user/.test(dl[0]), dl[0]); assert.ok(/send only; cannot read/.test(dl[1])); assert.strictEqual(dl[2], '  + scope    https://www.googleapis.com/auth/script.scriptapp', 'an unlisted scope prints bare');
   console.log('manifest-merge: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

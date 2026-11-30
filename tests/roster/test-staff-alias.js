@@ -37,7 +37,7 @@ const S = (code, email) => ({ code, email });
   // two underscores for staff, one for students: a student id can never be a staff alias
   assert.ok(!w.ctx.GSA_ALIAS_RE.test('kel2794_26') && w.ctx.GSA_ALIAS_RE.test('kel25_05_123')); }
 
-const asked = (codes, mode) => ({ key: KEY, codes, ...(mode ? { mode } : {}) });
+const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, ...(mode ? { mode } : {}) });
 // 2. dry by default: nothing is written, counts say what a live run would do
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('DUN/23/03/063', 'b@lms.org.in')] });
   const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'DUN/23/03/063'])));
@@ -67,7 +67,7 @@ const asked = (codes, mode) => ({ key: KEY, codes, ...(mode ? { mode } : {}) });
 // 7. key-gated and strict: wrong or missing key, bad mode, empty / over-long / malformed code lists
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] });
   for (const bad of [{ codes: ['KEL/25/05/123'] }, { key: 'wrong', codes: ['KEL/25/05/123'] }, null]) assert.deepStrictEqual(J(w.ctx.gameStaffAliases_(bad)), { success: false, error: 'not_authorized' });
-  for (const bad of [{ key: KEY, codes: [] }, { key: KEY }, { key: KEY, codes: 'KEL/25/05/123' }, { key: KEY, codes: Array.from({ length: 201 }, (_, i) => 'KEL/25/05/' + i) }, { key: KEY, codes: ['KEL/25/05/123 ; DROP'] }, { key: KEY, codes: ['KEL/25/05/123'], mode: 'LIVE' }, { key: KEY, codes: ['KEL/25/05/123'], mode: true }])
+  for (const bad of [{ key: KEY, codes: [] }, { key: KEY }, { key: KEY, codes: 'KEL/25/05/123' }, { key: KEY, codes: Array.from({ length: 201 }, (_, i) => 'KEL/25/05/' + i) }, { key: KEY, codes: ['KEL/25/05/123 ; DROP'] }, { key: KEY, codes: ['KEL/25/05/123'], mode: 'LIVE' }, { key: KEY, codes: ['KEL/25/05/123'], mode: true }, { key: KEY, codes: ['KEL/25/05/123'], mdoe: 'live' }, { key: KEY, codes: ['KEL/25/05/123'], live: true }, { key: KEY, codes: ['KEL/25/05/123'], mode: 'live', dry: false }])
     assert.deepStrictEqual(J(w.ctx.gameStaffAliases_(bad)), { success: false, error: 'bad_input' }, JSON.stringify(bad).slice(0, 60));
   assert.strictEqual(w.inserted.length, 0); assert.strictEqual(w.gets.length, 0, 'no Directory call before the key and the input are checked'); }
 // 8. counts only: the reply and the log carry no code, name or address

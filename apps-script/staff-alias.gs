@@ -46,6 +46,7 @@ function gsaState_(alias, email) {
 
 function gameStaffAliases_(b) {
   if (!b || !afvKeyOk_(b.key)) return { success: false, error: 'not_authorized' };
+  if (Object.keys(b).some(function (k) { return k !== 'action' && k !== 'key' && k !== 'codes' && k !== 'mode'; })) return { success: false, error: 'bad_input' };   // an unknown field is refused, never ignored (a typo must not turn a dry run into something else)
   if (b.mode !== undefined && b.mode !== 'dry' && b.mode !== 'live') return { success: false, error: 'bad_input' };
   const live = b.mode === 'live';
   const codes = Array.isArray(b.codes) ? b.codes.map(function (c) { return String(c == null ? '' : c).trim().toUpperCase(); }) : [];
