@@ -11,13 +11,14 @@
 //   already_present = the alias is already an alias of THAT user (idempotent re-runs land here)
 //   duplicate_user  = this account already has an employee-code alias (a different one, from an earlier run or an earlier code in this call): never a second
 //   conflict        = the address already exists as a user, a group, or an alias of someone else (never touched)
-//   unchecked       = the Directory could not be asked (quota or error): not added, retry later
+//   unchecked       = the Directory could not be asked (quota or error): not added, retry later; error_classes says why, as counts per fixed class (not_enabled, auth, forbidden, quota, not_found, other), never a message
 // LIVE adds only would_add rows, one alias per user, and refuses any alias that does not match the pattern. Logs and replies carry no name, code or address.
 // Scopes (projects.json roster.manifest; the owner clicks Allow once). Every Directory call here and the scope that lets it run (a test fails if a call has no scope):
 //   AdminDirectory.Users.Aliases.list    admin.directory.user.alias            (read this user's aliases: is it already there?)
 //   AdminDirectory.Users.get             admin.directory.user.readonly         ("see staff account details, read-only": does the address already exist as a user or someone's alias?)
 //   AdminDirectory.Groups.get            admin.directory.group.readonly        (does the address already exist as a group?)
 //   AdminDirectory.Users.Aliases.insert  admin.directory.user.alias            (WRITE: add the alias, live mode only)
+//   AdminDirectory.Groups.list           admin.directory.group.readonly        (gsaSelfTest only, from the editor: one group, read)
 // House rule: shared globals are `var X = X || ...`, never const/let at top level.
 
 var GSA_MAX_CODES = GSA_MAX_CODES || 200;   // each code costs up to four Directory calls: a call must finish inside Apps Script's six minutes
@@ -37,18 +38,45 @@ function gsaAlias_(code, email) {
   return local && at > 0 ? local + email.slice(at).toLowerCase() : '';
 }
 
-/** 'present' (already this user's alias) | 'has_other' (the user already has a DIFFERENT staff-shaped alias) | 'conflict' (the address exists as something else) | 'free' | 'unchecked' (the Directory could not be asked) */
-function gsaState_(alias, email) {
-  const is404 = function (err) { return /not found|resource not found|invalid resource id|404/i.test(String(err && err.message || err)); };
+/** the CLASS of a Directory error, from a fixed list, so a dry run can say WHY a check failed without ever returning a message (messages can carry an address):
+ *  not_enabled (the Admin SDK API or the advanced service is not switched on for this script), auth (consent not given / scope missing), forbidden (the account may not read
+ *  the Directory: not a super-admin, or the domain blocks API access), quota (rate or daily limit), not_found, other */
+function gsaClass_(err) {
+  const m = String(err && err.message || err);
+  if (/is not defined/i.test(m) && /AdminDirectory/.test(m)) return 'not_enabled';
+  if (/has not been used|is disabled|accessNotConfigured|not been enabled|enable the api|service not enabled|Admin SDK API/i.test(m)) return 'not_enabled';
+  if (/authorization is required|authorization required|insufficient permission|insufficient authentication|invalid_grant|unauthenticated|missing required scope|scope/i.test(m)) return 'auth';
+  if (/not authorized to access this resource|forbidden|\b403\b|permission denied|access denied|not an admin|admin access/i.test(m)) return 'forbidden';
+  if (/quota|rate limit|ratelimit|too many|limit exceeded|\b429\b/i.test(m)) return 'quota';
+  if (/not found|resource not found|invalid resource id|\b404\b/i.test(m)) return 'not_found';
+  return 'other';
+}
+
+/** 'present' (already this user's alias) | 'has_other' (the user already has a DIFFERENT staff-shaped alias) | 'conflict' (the address exists as something else) | 'free' | 'unchecked' (the Directory could not be asked;
+ *  its error class is counted in errs, never its message) */
+function gsaState_(alias, email, errs) {
+  const miss = function (err) { const c = gsaClass_(err); if (c === 'not_found') return false; errs[c] = (errs[c] || 0) + 1; return true; };   // true = a real failure (counted); a 404 means "does not exist"
   try {
     const mine = AdminDirectory.Users.Aliases.list(email).aliases || [];
     const names = mine.map(function (a) { return String(a.alias || '').toLowerCase(); });
     if (names.indexOf(alias) !== -1) return 'present';
     if (names.some(function (n) { return GSA_ALIAS_RE.test(n.split('@')[0]); })) return 'has_other';   // ONE staff alias per user across runs: this account already has a different employee-code alias
-  } catch (err) { return 'unchecked'; }
-  try { AdminDirectory.Users.get(alias); return 'conflict'; } catch (err) { if (!is404(err)) return 'unchecked'; }       // a user, or an alias of any user
-  try { AdminDirectory.Groups.get(alias); return 'conflict'; } catch (err2) { if (!is404(err2)) return 'unchecked'; }     // a group (or a group's alias)
+  } catch (err) { if (!miss(err)) errs.not_found = (errs.not_found || 0) + 1; return 'unchecked'; }   // the user itself was not found: unchecked too
+  try { AdminDirectory.Users.get(alias); return 'conflict'; } catch (err) { if (miss(err)) return 'unchecked'; }       // a user, or an alias of any user
+  try { AdminDirectory.Groups.get(alias); return 'conflict'; } catch (err2) { if (miss(err2)) return 'unchecked'; }     // a group (or a group's alias)
   return 'free';
+}
+
+/** Run from the script editor (not callable from outside): one harmless read of each Directory service, so the consent screen appears and the answer is a CLASS in the log
+ *  ('ok', 'not_enabled', 'auth', 'forbidden', ...), never an address. Reads the first group name only to prove the call works; nothing is written. */
+function gsaSelfTest() {
+  const out = {};
+  [['users', function () { return AdminDirectory.Users.Aliases.list(Session.getEffectiveUser().getEmail()); }],
+   ['groups', function () { return AdminDirectory.Groups.list({ customer: 'my_customer', maxResults: 1 }); }]].forEach(function (t) {
+    try { t[1](); out[t[0]] = 'ok'; } catch (err) { out[t[0]] = gsaClass_(err); }
+  });
+  Logger.log('[staff-alias] selftest ' + JSON.stringify(out));
+  return out;
 }
 
 function gameStaffAliases_(b) {
@@ -61,23 +89,24 @@ function gameStaffAliases_(b) {
   const got = gameStaffLogins_({ key: b.key, codes: codes });
   if (!got || !got.success) return { success: false, error: (got && got.error) || 'sheet_shape' };
   const out = { asked: codes.length, resolved: got.staff.length, no_login: codes.length - got.staff.length, refused_pattern: 0, duplicate_user: 0, would_add: 0, already_present: 0, conflict: 0, unchecked: 0, added: 0, failed: 0 };
-  const seen = {}, seenUser = {};
+  const seen = {}, seenUser = {}, errs = {};
   got.staff.forEach(function (s) {
     const alias = gsaAlias_(s.code, s.email);
     if (!alias || !GSA_ALIAS_RE.test(alias.split('@')[0]) || seen[alias]) { out.refused_pattern++; return; }   // not the staff shape, or two codes mapping to one address
     const uk = String(s.email).toLowerCase();
     if (seenUser[uk]) { out.duplicate_user++; return; }   // ONE alias per user: a second code for the same account (any letter case) is counted, never added
     seen[alias] = true; seenUser[uk] = true;
-    const st = gsaState_(alias, s.email);
+    const st = gsaState_(alias, s.email, errs);
     if (st === 'present') { out.already_present++; return; }
     if (st === 'has_other') { out.duplicate_user++; return; }   // counted like a second code in the same call, never a second alias
     if (st === 'conflict') { out.conflict++; return; }
     if (st === 'unchecked') { out.unchecked++; return; }
     out.would_add++;
     if (!live) return;
-    try { AdminDirectory.Users.Aliases.insert({ alias: alias }, s.email); out.added++; } catch (err) { out.failed++; }
+    try { AdminDirectory.Users.Aliases.insert({ alias: alias }, s.email); out.added++; } catch (err) { out.failed++; const c = gsaClass_(err); errs[c] = (errs[c] || 0) + 1; }
   });
   try { Logger.log('[staff-alias] ' + (live ? 'live ' : 'dry ') + JSON.stringify(out)); } catch (e) { /* never breaks the call */ }
+  out.error_classes = errs;   // {class: count} from the fixed list in gsaClass_; empty when every Directory call worked
   out.success = true; out.mode = live ? 'live' : 'dry';
   return out;
 }
