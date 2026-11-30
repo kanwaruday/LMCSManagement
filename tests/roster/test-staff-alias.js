@@ -64,6 +64,9 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   const w2 = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')], getThrows: true }); const r2 = J(w2.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'))); assert.deepStrictEqual([r2.unchecked, w2.inserted.length], [1, 0], 'a lookup error is never read as "free"');
   const w3 = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('KEL/25/05/124', 'b@lms.org.in')], insertThrows: 'kel25_05_123@lms.org.in' }); const r3 = J(w3.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'KEL/25/05/124'], 'live')));
   assert.deepStrictEqual([r3.would_add, r3.added, r3.failed], [2, 1, 1]); }
+// 6b. ONE alias per user: two codes that resolve to the same account: the first is added, the second is counted, never added
+{ const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('KEL/25/05/124', 'a@lms.org.in'), S('KEL/25/05/125', 'b@lms.org.in')] });
+  const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'KEL/25/05/124', 'KEL/25/05/125'], 'live'))); assert.deepStrictEqual([r.duplicate_user, r.would_add, r.added], [1, 2, 2]); assert.deepStrictEqual(w.inserted, [['a@lms.org.in', 'kel25_05_123@lms.org.in'], ['b@lms.org.in', 'kel25_05_125@lms.org.in']]); }
 // 7. key-gated and strict: wrong or missing key, bad mode, empty / over-long / malformed code lists
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] });
   for (const bad of [{ codes: ['KEL/25/05/123'] }, { key: 'wrong', codes: ['KEL/25/05/123'] }, null]) assert.deepStrictEqual(J(w.ctx.gameStaffAliases_(bad)), { success: false, error: 'not_authorized' });
@@ -72,7 +75,7 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   assert.strictEqual(w.inserted.length, 0); assert.strictEqual(w.gets.length, 0, 'no Directory call before the key and the input are checked'); }
 // 8. counts only: the reply and the log carry no code, name or address
 { const w = world({ staff: [S('KEL/25/05/123', 'a.person@lms.org.in')] }); const r = w.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'));
-  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
+  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'duplicate_user', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
   assert.ok(!/@|kel25|person|KEL\//i.test(JSON.stringify(r) + w.log.join('\n')), 'no address, code or name in the reply or the log'); }
 // 9. house rules: wired into the Roster's doPost behind the key gate; only the alias API writes; no const/let at top level
 assert.ok(!/^(const|let)\s/m.test(src));
@@ -80,8 +83,16 @@ assert.ok(/body\.action === 'gameStaffAliases'\) return staffJsonOut_\(gameStaff
 assert.ok(!/AdminDirectory\.(Users\.(insert|patch|update|remove|makeAdmin)|Groups\.(insert|patch|update|remove)|Members)/.test(src.replace(/^\s*\/\/.*$/gm, '')), 'only Users.Aliases.insert writes');
 const pj = JSON.parse(fs.readFileSync(path.join(__dirname, '../../apps-script/projects.json'), 'utf8'));
 assert.ok(pj.roster.files.includes('staff-alias'));
+// EVERY AdminDirectory call in the alias code has a scope in the manifest that lets it run (the vm mock cannot show a missing scope, G3). Accepted scopes per Google's Directory reference.
+{
+  const NEEDS = { 'Users.Aliases.list': ['user.alias', 'user.alias.readonly', 'user', 'user.readonly'], 'Users.Aliases.insert': ['user.alias', 'user'], 'Users.get': ['user.readonly', 'user'], 'Groups.get': ['group.readonly', 'group'] };
+  const have = new Set(pj.roster.manifest.oauthScopes.map((x) => x.replace(/^.*\/auth\//, '')));
+  const calls = [...new Set([...src.replace(/^\s*\/\/.*$/gm, '').matchAll(/AdminDirectory\.([A-Za-z.]+?)\(/g)].map((m) => m[1]))];
+  assert.ok(calls.length >= 4, 'the calls were found: ' + calls);
+  for (const c of calls) { assert.ok(NEEDS[c], 'a Directory call with no scope mapping: ' + c); assert.ok(NEEDS[c].some((x) => have.has('admin.directory.' + x)), c + ' has no scope in the roster manifest (needs one of ' + NEEDS[c].join(', ') + ')'); }
+}
 // the roster manifest: EXACTLY what is live (spreadsheets, drive, external_request, scriptapp) + the four new ones, nothing from the never-live repo manifest
 const G = 'https://www.googleapis.com/auth/';
-assert.deepStrictEqual(pj.roster.manifest.oauthScopes, ['spreadsheets', 'drive', 'script.external_request', 'script.scriptapp', 'admin.directory.user.alias', 'admin.directory.group.readonly', 'admin.directory.group.member.readonly', 'gmail.send'].map((x) => G + x));
+assert.deepStrictEqual(pj.roster.manifest.oauthScopes, ['spreadsheets', 'drive', 'script.external_request', 'script.scriptapp', 'admin.directory.user.alias', 'admin.directory.user.readonly', 'admin.directory.group.readonly', 'admin.directory.group.member.readonly', 'gmail.send'].map((x) => G + x));
 assert.deepStrictEqual(pj.roster.manifest.enabledAdvancedServices.map((x) => x.userSymbol), ['AdminDirectory', 'Gmail']);
 console.log('staff-alias: ok');

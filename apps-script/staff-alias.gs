@@ -7,12 +7,16 @@
 // WHO is in: Jarvis's private rows file (never committed) decides; this action only receives employee codes (at most 200 a call) and resolves each to its active
 // staff row and sign-in email through gameStaffLogins_ (EmpMaster Status + EmpPersonal AuthEmail). A code with no active row or no email is counted, never guessed.
 // DRY BY DEFAULT: { action:'gameStaffAliases', key, codes:[...], mode?:'dry'|'live' }. Anything but mode:'live' changes nothing. The reply is COUNTS ONLY:
-//   { asked, resolved, no_login, refused_pattern, would_add, already_present, conflict, unchecked, added, failed }
+//   { asked, resolved, no_login, refused_pattern, duplicate_user, would_add, already_present, conflict, unchecked, added, failed }
 //   already_present = the alias is already an alias of THAT user (idempotent re-runs land here)
 //   conflict        = the address already exists as a user, a group, or an alias of someone else (never touched)
 //   unchecked       = the Directory could not be asked (quota or error): not added, retry later
 // LIVE adds only would_add rows, one alias per user, and refuses any alias that does not match the pattern. Logs and replies carry no name, code or address.
-// Scope: https://www.googleapis.com/auth/admin.directory.user.alias (projects.json roster.manifest; the owner clicks Allow once).
+// Scopes (projects.json roster.manifest; the owner clicks Allow once). Every Directory call here and the scope that lets it run (a test fails if a call has no scope):
+//   AdminDirectory.Users.Aliases.list    admin.directory.user.alias            (read this user's aliases: is it already there?)
+//   AdminDirectory.Users.get             admin.directory.user.readonly         ("see staff account details, read-only": does the address already exist as a user or someone's alias?)
+//   AdminDirectory.Groups.get            admin.directory.group.readonly        (does the address already exist as a group?)
+//   AdminDirectory.Users.Aliases.insert  admin.directory.user.alias            (WRITE: add the alias, live mode only)
 // House rule: shared globals are `var X = X || ...`, never const/let at top level.
 
 var GSA_MAX_CODES = GSA_MAX_CODES || 200;   // each code costs up to four Directory calls: a call must finish inside Apps Script's six minutes
@@ -53,12 +57,13 @@ function gameStaffAliases_(b) {
   if (!codes.length || codes.length > GSA_MAX_CODES || codes.some(function (c) { return !/^[A-Z0-9_\/-]{1,20}$/.test(c); })) return { success: false, error: 'bad_input' };
   const got = gameStaffLogins_({ key: b.key, codes: codes });
   if (!got || !got.success) return { success: false, error: (got && got.error) || 'sheet_shape' };
-  const out = { asked: codes.length, resolved: got.staff.length, no_login: codes.length - got.staff.length, refused_pattern: 0, would_add: 0, already_present: 0, conflict: 0, unchecked: 0, added: 0, failed: 0 };
-  const seen = {};
+  const out = { asked: codes.length, resolved: got.staff.length, no_login: codes.length - got.staff.length, refused_pattern: 0, duplicate_user: 0, would_add: 0, already_present: 0, conflict: 0, unchecked: 0, added: 0, failed: 0 };
+  const seen = {}, seenUser = {};
   got.staff.forEach(function (s) {
     const alias = gsaAlias_(s.code, s.email);
     if (!alias || !GSA_ALIAS_RE.test(alias.split('@')[0]) || seen[alias]) { out.refused_pattern++; return; }   // not the staff shape, or two codes mapping to one address
-    seen[alias] = true;
+    if (seenUser[s.email]) { out.duplicate_user++; return; }   // ONE alias per user: a second code for the same account is counted, never added
+    seen[alias] = true; seenUser[s.email] = true;
     const st = gsaState_(alias, s.email);
     if (st === 'present') { out.already_present++; return; }
     if (st === 'conflict') { out.conflict++; return; }

@@ -29,6 +29,7 @@ export function superset(a, b) {
 /** plain words for the scopes the owner is asked to Allow, printed next to the URL in the dry diff (a scope not listed prints bare) */
 export const SCOPE_NOTES = {
   'https://www.googleapis.com/auth/admin.directory.user.alias': 'WRITE: can add and remove email aliases on ANY user of the domain',
+  'https://www.googleapis.com/auth/admin.directory.user.readonly': 'read-only: see staff account details (does an address already exist?)',
   'https://www.googleapis.com/auth/gmail.send': 'send email as the owner (send only; cannot read, change or delete mail)',
   'https://www.googleapis.com/auth/admin.directory.group.readonly': 'read-only: list the domain\'s Google Groups',
   'https://www.googleapis.com/auth/admin.directory.group.member.readonly': 'read-only: list the members of Google Groups',
