@@ -45,7 +45,7 @@ function gsaClass_(err) {
   const m = String(err && err.message || err);
   if (/is not defined/i.test(m) && /AdminDirectory/.test(m)) return 'not_enabled';
   if (/has not been used|is disabled|accessNotConfigured|not been enabled|enable the api|service not enabled|Admin SDK API/i.test(m)) return 'not_enabled';
-  if (/authorization is required|authorization required|insufficient permission|insufficient authentication|invalid_grant|unauthenticated|missing required scope|scope/i.test(m)) return 'auth';
+  if (/authorization is required|authorization required|insufficient permission|insufficient authentication|invalid_grant|unauthenticated|missing required scope|scope|do not have permission to call|required permissions?:/i.test(m)) return 'auth';
   if (/not authorized to access this resource|forbidden|\b403\b|permission denied|access denied|not an admin|admin access/i.test(m)) return 'forbidden';
   if (/quota|rate limit|ratelimit|too many|limit exceeded|\b429\b/i.test(m)) return 'quota';
   if (/not found|resource not found|invalid resource id|\b404\b/i.test(m)) return 'not_found';
@@ -61,13 +61,29 @@ function gsaDetail_(err, call) {
   if (!code) { const m = /\b([45]\d\d)\b/.exec(String(err && err.message || '')); code = m ? m[1] : '0'; }
   return name + ':' + code + '/' + call;
 }
+/** a FIXED token for the shape of an exception message, from a whitelist of Apps Script phrases; a message that matches none is 'unknown'. The text itself is never returned. */
+function gsaShape_(err) {
+  const m = String(err && err.message || err);
+  const T = [['perm_required', /do not have permission to call/i], ['invalid_arg', /invalid argument/i], ['null_arg', /cannot be null|argument cannot|missing required parameter/i], ['request_failed', /request failed for/i],
+    ['service_error', /service error|service .* (is|was) not|backend error/i], ['unexpected', /unexpected error/i], ['timeout', /timed out|timeout/i], ['not_defined', /is not defined/i], ['type_error', /is not a function|cannot read propert|undefined/i],
+    ['domain', /domain/i], ['user_key', /userkey/i]];
+  for (let i = 0; i < T.length; i++) if (T[i][1].test(m)) return T[i][0];
+  return 'unknown';
+}
+/** the Google scope NAMES a message mentions (fixed https://www.googleapis.com/auth/<name> URLs only: e.g. 'admin.directory.user.alias'), at most 8; never anything else from the message */
+function gsaScopesIn_(err) {
+  const seen = {}, out = [], re = /https:\/\/www\.googleapis\.com\/auth\/([a-z0-9._-]{1,60})/g, m = String(err && err.message || '');
+  let x;
+  while ((x = re.exec(m)) !== null && out.length < 8) if (!seen[x[1]]) { seen[x[1]] = true; out.push(x[1]); }
+  return out;
+}
 function gsaCount_(errs, key) { errs[key] = (errs[key] || 0) + 1; }
 
 /** 'present' (already this user's alias) | 'has_other' (the user already has a DIFFERENT staff-shaped alias) | 'conflict' (the address exists as something else) | 'free' | 'unchecked' (the Directory could not be asked;
  *  its error class is counted in errs, never its message) */
-function gsaState_(alias, email, errs, detail) {
-  detail = detail || {};
-  const miss = function (err, call) { const c = gsaClass_(err); if (c === 'not_found' && call !== 'aliases_list') return false;   /* a 404 on the address itself = it does not exist: expected, not an error */ gsaCount_(detail, gsaDetail_(err, call)); if (c === 'not_found') return false; gsaCount_(errs, c); return true; };   // true = a real failure (counted); a 404 means "does not exist"
+function gsaState_(alias, email, errs, detail, shape, scopes) {
+  detail = detail || {}; shape = shape || {}; scopes = scopes || {};
+  const miss = function (err, call) { const c = gsaClass_(err); if (c === 'not_found' && call !== 'aliases_list') return false;   /* a 404 on the address itself = it does not exist: expected, not an error */ gsaCount_(detail, gsaDetail_(err, call)); gsaCount_(shape, gsaShape_(err)); gsaScopesIn_(err).forEach(function (n) { scopes[n] = true; }); if (c === 'not_found') return false; gsaCount_(errs, c); return true; };   // true = a real failure (counted); a 404 means "does not exist"
   try {
     const mine = AdminDirectory.Users.Aliases.list(email).aliases || [];
     const names = mine.map(function (a) { return String(a.alias || '').toLowerCase(); });
@@ -83,12 +99,13 @@ function gsaState_(alias, email, errs, detail) {
  *  admin's own account, plus one group page. Logs states, classes and the safe detail fingerprints, never an address. 'free' with no detail = the web path's lookups all work.
  *  Nothing is written. Also makes Google show the consent screen. */
 function gsaSelfTest() {
-  const out = { state: '', errors: {}, detail: {}, groups: 'ok' };
+  const out = { state: '', errors: {}, detail: {}, shape: {}, scopes: {}, groups: 'ok' };
   try {
     const me = String(Session.getEffectiveUser().getEmail()), at = me.lastIndexOf('@');
-    out.state = gsaState_('zz00_00_0' + me.slice(at).toLowerCase(), me, out.errors, out.detail);   // the same call the web path makes for a staff row; the alias cannot exist
+    out.state = gsaState_('zz00_00_0' + me.slice(at).toLowerCase(), me, out.errors, out.detail, out.shape, out.scopes);   // the same call the web path makes for a staff row; the alias cannot exist
   } catch (err) { out.state = 'threw'; gsaCount_(out.detail, gsaDetail_(err, 'selftest')); }
   try { AdminDirectory.Groups.list({ customer: 'my_customer', maxResults: 1 }); } catch (err) { out.groups = gsaClass_(err); gsaCount_(out.detail, gsaDetail_(err, 'groups_list')); }
+  out.scopes = Object.keys(out.scopes);
   Logger.log('[staff-alias] selftest ' + JSON.stringify(out));
   return out;
 }
@@ -103,23 +120,25 @@ function gameStaffAliases_(b) {
   const got = gameStaffLogins_({ key: b.key, codes: codes });
   if (!got || !got.success) return { success: false, error: (got && got.error) || 'sheet_shape' };
   const out = { asked: codes.length, resolved: got.staff.length, no_login: codes.length - got.staff.length, refused_pattern: 0, duplicate_user: 0, would_add: 0, already_present: 0, conflict: 0, unchecked: 0, added: 0, failed: 0 };
-  const seen = {}, seenUser = {}, errs = {}, detail = {};
+  const seen = {}, seenUser = {}, errs = {}, detail = {}, shape = {}, scopes = {};
   got.staff.forEach(function (s) {
     const alias = gsaAlias_(s.code, s.email);
     if (!alias || !GSA_ALIAS_RE.test(alias.split('@')[0]) || seen[alias]) { out.refused_pattern++; return; }   // not the staff shape, or two codes mapping to one address
     const uk = String(s.email).toLowerCase();
     if (seenUser[uk]) { out.duplicate_user++; return; }   // ONE alias per user: a second code for the same account (any letter case) is counted, never added
     seen[alias] = true; seenUser[uk] = true;
-    const st = gsaState_(alias, s.email, errs, detail);
+    const st = gsaState_(alias, s.email, errs, detail, shape, scopes);
     if (st === 'present') { out.already_present++; return; }
     if (st === 'has_other') { out.duplicate_user++; return; }   // counted like a second code in the same call, never a second alias
     if (st === 'conflict') { out.conflict++; return; }
     if (st === 'unchecked') { out.unchecked++; return; }
     out.would_add++;
     if (!live) return;
-    try { AdminDirectory.Users.Aliases.insert({ alias: alias }, s.email); out.added++; } catch (err) { out.failed++; gsaCount_(errs, gsaClass_(err)); gsaCount_(detail, gsaDetail_(err, 'aliases_insert')); }
+    try { AdminDirectory.Users.Aliases.insert({ alias: alias }, s.email); out.added++; } catch (err) { out.failed++; gsaCount_(errs, gsaClass_(err)); gsaCount_(detail, gsaDetail_(err, 'aliases_insert')); gsaCount_(shape, gsaShape_(err)); gsaScopesIn_(err).forEach(function (n) { scopes[n] = true; }); }
   });
   try { Logger.log('[staff-alias] ' + (live ? 'live ' : 'dry ') + JSON.stringify(out)); } catch (e) { /* never breaks the call */ }
+  out.error_shape = shape;   // {token: count}: a fixed token for the message's shape (perm_required, invalid_arg, request_failed, ... or unknown), never the text
+  out.error_scopes = Object.keys(scopes);   // scope NAMES a message mentioned (e.g. 'Required permissions: ...'), fixed Google URLs only
   out.error_detail = detail;   // {'Name:status/call': count}: the exception's name, HTTP status and which call, never a message
   out.error_classes = errs;   // {class: count} from the fixed list in gsaClass_; empty when every Directory call worked
   out.success = true; out.mode = live ? 'live' : 'dry';

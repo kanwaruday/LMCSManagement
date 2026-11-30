@@ -102,6 +102,17 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   const healthy = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] }); assert.deepStrictEqual(J(healthy.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))).error_detail, {}, 'the two expected 404s of a free address are not errors');
   assert.ok(!/@|person|surprise|Invalid Input/.test(JSON.stringify(J(four.ctx.gameStaffAliases_(asked(['KEL/25/05/123'])))) ), 'no message text or address in the reply');
 }
+// 6e. the live case (Roster v89): a plain Exception, status 0, whose message matched no class. The reply now also carries a FIXED shape token and any Google scope NAMES the message mentions
+{ const mkw = (msg) => { const w = world({ staff: [S('KEL/25/05/123', 'secret.person@lms.org.in'), S('KEL/25/05/124', 'other.person@lms.org.in')] }); w.ctx.AdminDirectory.Users.Aliases.list = () => { throw Object.assign(new Error(msg), { name: 'Exception' }); }; return w; };
+  const perm = mkw('You do not have permission to call AdminDirectory.Users.Aliases.list for secret.person@lms.org.in. Required permissions: https://www.googleapis.com/auth/admin.directory.user.alias https://www.googleapis.com/auth/admin.directory.user.readonly');
+  const r = J(perm.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'KEL/25/05/124'])));
+  assert.deepStrictEqual([r.error_classes, r.error_detail, r.error_shape], [{ auth: 2 }, { 'Exception:0/aliases_list': 2 }, { perm_required: 2 }]); assert.deepStrictEqual(r.error_scopes, ['admin.directory.user.alias', 'admin.directory.user.readonly']);
+  assert.ok(!/@|person/.test(JSON.stringify(r) + perm.log.join('\n')), 'the address in the message never reaches the reply or the log');
+  for (const [msg, shape] of [['Invalid argument: userKey', 'invalid_arg'], ['Request failed for admin.googleapis.com returned code 400', 'request_failed'], ['Argument cannot be null: userKey', 'null_arg'], ['Something nobody has seen for x@lms.org.in', 'unknown']]) {
+    const w = mkw(msg); const q = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123']))); assert.deepStrictEqual(q.error_shape, { [shape]: 1 }, msg); assert.deepStrictEqual(q.error_scopes, []); assert.ok(!/@|nobody|seen/.test(JSON.stringify(q)), 'no message text: ' + msg);
+  }
+  const st = world(); st.ctx.Session = { getEffectiveUser: () => ({ getEmail: () => 'admin.person@lms.org.in' }) }; st.ctx.AdminDirectory.Users.Aliases.list = () => { throw Object.assign(new Error('You do not have permission to call X. Required permissions: https://www.googleapis.com/auth/admin.directory.user.alias'), { name: 'Exception' }); };
+  const sr = J(st.ctx.gsaSelfTest()); assert.deepStrictEqual([sr.state, sr.shape, sr.scopes, sr.detail], ['unchecked', { perm_required: 1 }, ['admin.directory.user.alias'], { 'Exception:0/aliases_list': 1 }]); }
 // 7. key-gated and strict: wrong or missing key, bad mode, empty / over-long / malformed code lists
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] });
   for (const bad of [{ codes: ['KEL/25/05/123'] }, { key: 'wrong', codes: ['KEL/25/05/123'] }, null]) assert.deepStrictEqual(J(w.ctx.gameStaffAliases_(bad)), { success: false, error: 'not_authorized' });
@@ -110,7 +121,7 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
   assert.strictEqual(w.inserted.length, 0); assert.strictEqual(w.gets.length, 0, 'no Directory call before the key and the input are checked'); }
 // 8. counts only: the reply and the log carry no code, name or address
 { const w = world({ staff: [S('KEL/25/05/123', 'a.person@lms.org.in')] }); const r = w.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'));
-  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'duplicate_user', 'error_classes', 'error_detail', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
+  assert.deepStrictEqual(Object.keys(J(r)).sort(), ['added', 'already_present', 'asked', 'conflict', 'duplicate_user', 'error_classes', 'error_detail', 'error_scopes', 'error_shape', 'failed', 'mode', 'no_login', 'refused_pattern', 'resolved', 'success', 'unchecked', 'would_add']);
   assert.ok(!/@|kel25|person|KEL\//i.test(JSON.stringify(r) + w.log.join('\n')), 'no address, code or name in the reply or the log'); }
 // 9. house rules: wired into the Roster's doPost behind the key gate; only the alias API writes; no const/let at top level
 assert.ok(!/^(const|let)\s/m.test(src));
