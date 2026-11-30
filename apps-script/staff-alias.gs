@@ -9,6 +9,7 @@
 // DRY BY DEFAULT: { action:'gameStaffAliases', key, codes:[...], mode?:'dry'|'live' }. Anything but mode:'live' changes nothing. The reply is COUNTS ONLY:
 //   { asked, resolved, no_login, refused_pattern, duplicate_user, would_add, already_present, conflict, unchecked, added, failed }
 //   already_present = the alias is already an alias of THAT user (idempotent re-runs land here)
+//   duplicate_user  = this account already has an employee-code alias (a different one, from an earlier run or an earlier code in this call): never a second
 //   conflict        = the address already exists as a user, a group, or an alias of someone else (never touched)
 //   unchecked       = the Directory could not be asked (quota or error): not added, retry later
 // LIVE adds only would_add rows, one alias per user, and refuses any alias that does not match the pattern. Logs and replies carry no name, code or address.
@@ -36,12 +37,14 @@ function gsaAlias_(code, email) {
   return local && at > 0 ? local + email.slice(at).toLowerCase() : '';
 }
 
-/** 'present' (already this user's alias) | 'conflict' (the address exists as something else) | 'free' | 'unchecked' (the Directory could not be asked) */
+/** 'present' (already this user's alias) | 'has_other' (the user already has a DIFFERENT staff-shaped alias) | 'conflict' (the address exists as something else) | 'free' | 'unchecked' (the Directory could not be asked) */
 function gsaState_(alias, email) {
   const is404 = function (err) { return /not found|resource not found|invalid resource id|404/i.test(String(err && err.message || err)); };
   try {
     const mine = AdminDirectory.Users.Aliases.list(email).aliases || [];
-    if (mine.some(function (a) { return String(a.alias || '').toLowerCase() === alias; })) return 'present';
+    const names = mine.map(function (a) { return String(a.alias || '').toLowerCase(); });
+    if (names.indexOf(alias) !== -1) return 'present';
+    if (names.some(function (n) { return GSA_ALIAS_RE.test(n.split('@')[0]); })) return 'has_other';   // ONE staff alias per user across runs: this account already has a different employee-code alias
   } catch (err) { return 'unchecked'; }
   try { AdminDirectory.Users.get(alias); return 'conflict'; } catch (err) { if (!is404(err)) return 'unchecked'; }       // a user, or an alias of any user
   try { AdminDirectory.Groups.get(alias); return 'conflict'; } catch (err2) { if (!is404(err2)) return 'unchecked'; }     // a group (or a group's alias)
@@ -62,10 +65,12 @@ function gameStaffAliases_(b) {
   got.staff.forEach(function (s) {
     const alias = gsaAlias_(s.code, s.email);
     if (!alias || !GSA_ALIAS_RE.test(alias.split('@')[0]) || seen[alias]) { out.refused_pattern++; return; }   // not the staff shape, or two codes mapping to one address
-    if (seenUser[s.email]) { out.duplicate_user++; return; }   // ONE alias per user: a second code for the same account is counted, never added
-    seen[alias] = true; seenUser[s.email] = true;
+    const uk = String(s.email).toLowerCase();
+    if (seenUser[uk]) { out.duplicate_user++; return; }   // ONE alias per user: a second code for the same account (any letter case) is counted, never added
+    seen[alias] = true; seenUser[uk] = true;
     const st = gsaState_(alias, s.email);
     if (st === 'present') { out.already_present++; return; }
+    if (st === 'has_other') { out.duplicate_user++; return; }   // counted like a second code in the same call, never a second alias
     if (st === 'conflict') { out.conflict++; return; }
     if (st === 'unchecked') { out.unchecked++; return; }
     out.would_add++;

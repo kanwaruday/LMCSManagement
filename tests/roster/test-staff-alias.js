@@ -67,6 +67,13 @@ const asked = (codes, mode) => ({ action: 'gameStaffAliases', key: KEY, codes, .
 // 6b. ONE alias per user: two codes that resolve to the same account: the first is added, the second is counted, never added
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in'), S('KEL/25/05/124', 'a@lms.org.in'), S('KEL/25/05/125', 'b@lms.org.in')] });
   const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/123', 'KEL/25/05/124', 'KEL/25/05/125'], 'live'))); assert.deepStrictEqual([r.duplicate_user, r.would_add, r.added], [1, 2, 2]); assert.deepStrictEqual(w.inserted, [['a@lms.org.in', 'kel25_05_123@lms.org.in'], ['b@lms.org.in', 'kel25_05_125@lms.org.in']]); }
+// 6c. across runs and letter case: an account that already has a DIFFERENT employee-code alias is never given a second; a non-staff alias (a nickname) does not block; E-mail case never splits one user in two
+{ const w = world({ staff: [S('KEL/25/05/124', 'a@lms.org.in'), S('KEL/25/05/130', 'n@lms.org.in')], aliases: { 'a@lms.org.in': ['kel25_05_123@lms.org.in'], 'n@lms.org.in': ['nick@lms.org.in', 'kel2794_26@lms.org.in'] } });
+  const r = J(w.ctx.gameStaffAliases_(asked(['KEL/25/05/124', 'KEL/25/05/130'], 'live'))); assert.deepStrictEqual([r.duplicate_user, r.would_add, r.added], [1, 1, 1], 'a nickname and a student-shaped alias do not count as a staff alias');
+  assert.deepStrictEqual(w.inserted, [['n@lms.org.in', 'kel25_05_130@lms.org.in']]);
+  const w2 = world({ staff: [S('KEL/25/05/131', 'Teacher@lms.org.in'), S('KEL/25/05/132', 'teacher@LMS.org.in')] });
+  const r2 = J(w2.ctx.gameStaffAliases_(asked(['KEL/25/05/131', 'KEL/25/05/132'], 'live'))); assert.deepStrictEqual([r2.duplicate_user, r2.added], [1, 1]); assert.strictEqual(w2.inserted.length, 1);
+  const w3 = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')], aliases: { 'a@lms.org.in': ['kel25_05_123@lms.org.in'] } }); const r3 = J(w3.ctx.gameStaffAliases_(asked(['KEL/25/05/123'], 'live'))); assert.deepStrictEqual([r3.already_present, r3.duplicate_user, r3.added], [1, 0, 0], 'the same alias again is already_present, not a duplicate'); }
 // 7. key-gated and strict: wrong or missing key, bad mode, empty / over-long / malformed code lists
 { const w = world({ staff: [S('KEL/25/05/123', 'a@lms.org.in')] });
   for (const bad of [{ codes: ['KEL/25/05/123'] }, { key: 'wrong', codes: ['KEL/25/05/123'] }, null]) assert.deepStrictEqual(J(w.ctx.gameStaffAliases_(bad)), { success: false, error: 'not_authorized' });
