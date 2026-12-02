@@ -302,6 +302,7 @@ function officeConfigActions_() {
     'vehicles.import': { roles: ['FinanceHead', 'Owner'], write: true, run: officeVehiclesImport_ },
     'account.opening': { roles: ['FinanceHead', 'Owner'], write: true, run: officeAccountOpening_ },
     'opening.set': { roles: ['FinanceHead', 'Owner'], write: true, run: officeOpeningSet_ },
+    'opening.bankSet': { roles: ['FinanceHead', 'Owner'], write: true, run: officeOpeningBankSet_ },   // 1450: the bank opening, once, later
     'heads.hide': { roles: ['FinanceHead', 'Owner'], write: true, run: officeHeadsHide_ },   // lane-d
     'tally.get': { roles: ['FinanceHead', 'Owner'], write: false, run: officeTallyGet_ },     // lane-d: the Tally set-up answers
     'tally.set': { roles: ['FinanceHead', 'Owner'], write: true, run: officeTallySet_ },
@@ -403,6 +404,29 @@ function officeOpeningSet_(ctx, data) {
   if (officeRows_(ss, 'DayBook').length || officeRows_(ss, 'Closes').length) throw new Error('OPENING_LOCKED');
   rows.forEach(function (r) { officeAppend_(ss, 'Opening', r, ctx.caller, { action: 'opening.set', campus: data.campus }); });
   return { opening: officeOpening_(ss) };
+}
+
+// 1450 (Uday, 2 Dec: bank balances come later): a cash-only Seal sends no bank line, so the school's bank opening is UNSET, never a silent 0.
+// The Finance Head or the Owner sets it ONCE later through the game, even after Day Book entries exist (the cash opening stays locked as
+// before); a second time is BANK_OPENING_SET. Needs the school's opening (the Seal) first. A retry with the same id is a duplicate.
+function officeOpeningBankSet_(ctx, data) {
+  const id = String(data.id || '');
+  if (!id) throw new Error('MISSING_ID');
+  if (!data.campus) throw new Error('MISSING_CAMPUS');
+  if (!ctx.caller.viaGame) throw officeCoded_('SEAL_REQUIRED');
+  const amt = Number(data.amount_paise);
+  if (!Number.isInteger(amt) || amt < 0) throw new Error('BAD_AMOUNT');
+  const ss = officeOpen_(data.campus, officeFy_(officeToday_()));
+  if (officeRows_(ss, 'Opening').some(function (r) { return r.id === id + ':0'; })) return { opening: officeOpening_(ss), bank_set: true, duplicate: true };
+  if (!officeHasOpening_(ss)) throw officeCoded_('OPENING_NOT_SEALED');
+  if (officeBankOpeningSet_(ss)) throw officeCoded_('BANK_OPENING_SET');
+  officeAppend_(ss, 'Opening', { id: id + ':0', campus: data.campus, mode: 'bank', bucket: '', amount_paise: amt, seal: 'bank-later' }, ctx.caller, { action: 'opening.bankSet', campus: data.campus });
+  return { opening: officeOpening_(ss), bank_set: true };
+}
+
+// 1450: has the school's own bank opening been set in this book (a campus bank row; per-account openings don't count)?
+function officeBankOpeningSet_(ss) {
+  return officeRows_(ss, 'Opening').some(function (r) { return !r.account && r.mode === 'bank'; });
 }
 
 // The school's own opening (opening.set rows; per-account openings don't count) is in this book.

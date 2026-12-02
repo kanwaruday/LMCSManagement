@@ -448,7 +448,9 @@ function officeWeekOverLimit_(ss, r) {
 function officeDaybookBalances_(ctx, data) {
   if (!officeIsoDate_(data.date)) throw new Error('BAD_DATE');
   const ss = officeOpen_(data.campus, officeFy_(data.date));
-  return officeBalances_(officeOpening_(ss), officeRows_(ss, 'DayBook'), data.date);
+  const b = officeBalances_(officeOpening_(ss), officeRows_(ss, 'DayBook'), data.date);
+  b.bank_set = officeBankOpeningSet_(ss);   // 1450: false = the bank opening isn't set yet, so the bank figures aren't counted (never a real 0)
+  return b;
 }
 
 // Pure. `opening` is officeOpening_ shape; result.opening is that plus every row before `date`;

@@ -210,6 +210,24 @@ module.exports = function run(t) {
     assert.equal(h.ctx.officeOpening_(ss).upi, 77);
   });
 
+  t.test('1450 opening.bankSet: through the game only, after the school\'s opening, once; a cash-only seal leaves the bank unset; FeeClerk refused', () => {
+    const h = fresh();
+    const bank = (data, token) => JSON.parse(JSON.stringify((() => { const c = h.ctx.officeCaller_(token);
+      try { return h.ctx.officeDispatch_(Object.assign({}, c, { viaGame: true }), 'opening.bankSet', data); }
+      catch (e) { return { success: false, code: e.code, error: e.message }; } })()));
+    assert.equal(bank({ id: 'b0', campus: 'LMS1', amount_paise: 5 }, 'fh-token').code, 'OPENING_NOT_SEALED', 'not before the seal');
+    h.seal({ id: 'o1', campus: 'LMS1', balances: bal.filter((x) => x.mode === 'cash') }, 'fh-token');
+    const ss = h.ctx.officeOpen_('LMS1', '2026-27');
+    assert.equal(h.ctx.officeBankOpeningSet_(ss), false, 'cash-only seal: no bank row');
+    assert.equal(bank({ id: 'b1', campus: 'LMS1', amount_paise: 5 }, 'clerk-token').error, 'FORBIDDEN_ROLE');
+    assert.throws(() => h.ctx.officeDispatch_(h.ctx.officeCaller_('fh-token'), 'opening.bankSet', { id: 'b1', campus: 'LMS1', amount_paise: 5 }), /SEAL_REQUIRED/, 'not outside the game');
+    assert.equal(bank({ id: 'b1', campus: 'LMS1', amount_paise: 1.5 }, 'fh-token').error, 'BAD_AMOUNT');
+    assert.equal(bank({ id: 'b1', campus: 'LMS1', amount_paise: 700 }, 'fh-token').success, true);
+    assert.equal(h.ctx.officeOpening_(ss).bank, 700);
+    assert.equal(bank({ id: 'b2', campus: 'LMS1', amount_paise: 9 }, 'owner-token').code, 'BANK_OPENING_SET');
+    assert.equal(h.ctx.officeRows_(ss, 'Audit').filter((a) => a.action === 'opening.bankSet').length, 1);
+  });
+
   t.test('opening.set after first daybook row returns OPENING_LOCKED', () => {
     const h = fresh();
     const ss = h.ctx.officeOpen_('LMS1', '2026-27');

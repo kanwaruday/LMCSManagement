@@ -56,6 +56,8 @@ var OFFICE_GAME_ACTIONS = {
   gameAccountOpening: { act: 'account.opening', write: true, owner: true, verifier: true, num: ['amount_paise'] },
   // lane-d go-live: the Owner's seal of the opening books sets the Day Book's own opening (cash per box, bank, UPI); refused once the book has an entry
   gameOpeningSet: { act: 'opening.set', write: true, owner: true, verifier: true, json: ['balances'] },
+  // 1450: the bank opening, once, after a cash-only Seal (the Finance Head or the Owner); allowed after entries, refused a second time
+  gameOpeningBankSet: { act: 'opening.bankSet', write: true, owner: true, verifier: true, num: ['amount_paise'] },
   // lane-d: the Tally set-up answers (the accounts verifier's quests; the Owner sees and may answer too)
   gameTallyGet: { act: 'tally.get', verifier: true },
   gameTallySet: { act: 'tally.set', write: true, owner: true, verifier: true },

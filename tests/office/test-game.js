@@ -229,6 +229,25 @@ module.exports = function run(t) {
     assert.strictEqual(h.game('gameOpeningSet', { id: 'x', seal: SEAL, balances: '{bad' }, O).data.code, 'BAD_INPUT');
   });
 
+  t.test('1450: a cash-only seal leaves the bank opening UNSET; the verifier sets it ONCE after entries exist; a second set and the clerk are refused', () => {
+    const h = fresh();
+    const O = { role: 'owner', email: 'owner@example.org', campus: 'LMS2' }, V = { role: 'accounts_verifier', email: 'verifier@example.org', campus: 'LMS2' };
+    const cashOnly = [{ mode: 'cash', bucket: 'petty', amount_paise: 120000 }, { mode: 'cash', bucket: 'fee', amount_paise: 845000 }, { mode: 'cash', bucket: 'other', amount_paise: 0 }];
+    h.game('gameOpeningSet', { id: 'seal-LMS2', seal: SEAL, balances: JSON.stringify(cashOnly) }, O);
+    let b = h.call('daybook.balances', { campus: 'LMS2', date: '2026-10-21' }, 'owner-token');
+    assert.deepStrictEqual([b.bank_set, b.opening.cash.fee], [false, 845000], 'the seal leaves the bank unset (no bank row), cash is set');
+    h.game('gameDaybookAdd', { id: 'f1', entry_date: '2026-10-21', account: 'cash:LMS2', direction: 'IN', bucket: 'fee', category: 'fee_collection', amount_paise: '1000' }, { campus: 'LMS2' });
+    assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-1', amount_paise: '2500000' }, { campus: 'LMS2' }).data.code, 'read_only', 'a Fee Clerk can\'t set it');
+    const r = h.game('gameOpeningBankSet', { id: 'bk-1', amount_paise: '2500000' }, V);
+    assert.deepStrictEqual([r.data.bank_set, r.data.opening.bank, r.data.opening.cash.fee], [true, 2500000, 845000], 'set once, after an entry; the cash opening is untouched');
+    b = h.call('daybook.balances', { campus: 'LMS2', date: '2026-10-21' }, 'owner-token');
+    assert.deepStrictEqual([b.bank_set, b.opening.bank, b.closing.cash.fee], [true, 2500000, 846000]);
+    assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-1', amount_paise: '2500000' }, V).data.duplicate, true, 'a resend of the same id');
+    assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-2', amount_paise: '9' }, O).data.code, 'BANK_OPENING_SET', 'a second set, even by the Owner');
+    assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-3', amount_paise: '-5' }, O).data.code !== undefined, true);
+    assert.strictEqual(h.game('gameOpeningSet', { id: 'seal-LMS2-b', seal: SEAL, balances: JSON.stringify(cashOnly) }, O).data.code, 'OPENING_LOCKED', 'the cash opening stays locked');
+  });
+
   t.test('lane-d go-live (G2): seal A → unseal → re-seal B (a new id) while the book is empty: the Day Book opens at B; the same id again is a duplicate', () => {
     const h = fresh();
     const O = { role: 'owner', email: 'owner@example.org', campus: 'LMS2' };
