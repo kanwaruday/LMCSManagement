@@ -58,6 +58,7 @@ var OFFICE_GAME_ACTIONS = {
   gameOpeningSet: { act: 'opening.set', write: true, owner: true, verifier: true, json: ['balances'] },
   // 1450: the bank opening, once, after a cash-only Seal (the Finance Head or the Owner); allowed after entries, refused a second time
   gameOpeningBankSet: { act: 'opening.bankSet', write: true, owner: true, verifier: true, num: ['amount_paise'] },
+  gameOpeningBankStatus: { act: 'opening.bankStatus', owner: true, verifier: true },   // 1450: counts only (sealed, bank unset / zero_seal / set)
   // lane-d: the Tally set-up answers (the accounts verifier's quests; the Owner sees and may answer too)
   gameTallyGet: { act: 'tally.get', verifier: true },
   gameTallySet: { act: 'tally.set', write: true, owner: true, verifier: true },

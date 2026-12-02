@@ -59,7 +59,11 @@ function officeLedgerSummary_(ctx, data) {
     } else if (a.kind === 'bank') {
       let open = accountOpening[a.id];
       // The default bank account falls back to the campus opening (bank + upi) when it has no account opening of its own.
-      if (open === undefined) { const o = officeOpening_(books[a.campus]); open = a.id === 'bank:' + a.campus ? o.bank + o.upi : 0; }
+      if (open === undefined) {
+        const o = officeOpening_(books[a.campus]); open = a.id === 'bank:' + a.campus ? o.bank + o.upi : 0;
+        // 1450: the school's bank opening isn't set yet (a cash-only Seal): the balance is movements only, so say so, never a real figure
+        if (a.id === 'bank:' + a.campus && !officeBankOpeningSet_(books[a.campus])) out.opening_unset = true;
+      }
       out.balance_paise = open + moved;
     } else {
       // owed = opening + bills (OUT on the account) - settlements naming it (OUT on a bank); reversals flip the sign.

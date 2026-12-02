@@ -228,6 +228,35 @@ module.exports = function run(t) {
     assert.equal(h.ctx.officeRows_(ss, 'Audit').filter((a) => a.action === 'opening.bankSet').length, 1);
   });
 
+  t.test('1450 opening.bankSet over an old Seal\'s ₹0 bank row: replaced in place once (no second row, audited with the old ₹0); a second set and a non-zero row are refused; bankStatus counts only', () => {
+    const h = fresh();
+    const bank = (data, token) => JSON.parse(JSON.stringify((() => { const c = h.ctx.officeCaller_(token);
+      try { return h.ctx.officeDispatch_(Object.assign({}, c, { viaGame: true }), 'opening.bankSet', data); }
+      catch (e) { return { success: false, code: e.code, error: e.message }; } })()));
+    const cash = bal.filter((x) => x.mode === 'cash');
+    h.seal({ id: 'old', campus: 'LMS1', balances: cash.concat([{ mode: 'bank', bucket: '', amount_paise: 0 }]) }, 'fh-token');   // the old game's cash-only Seal
+    const ss = h.ctx.officeOpen_('LMS1', '2026-27');
+    const bankRows = () => h.ctx.officeRows_(ss, 'Opening').filter((r) => r.mode === 'bank' && !r.account);
+    assert.equal(h.ctx.officeBankOpeningState_(ss).state, 'zero_seal');
+    const st = J(h.ctx.officeDispatch_(h.ctx.officeCaller_('owner-token'), 'opening.bankStatus', {}));
+    const l1 = st.schools.find((x) => x.campus === 'LMS1');
+    assert.deepEqual(l1, { campus: 'LMS1', sealed: true, bank: 'zero_seal' }, 'counts only: no amounts');
+    assert.ok(!JSON.stringify(st).includes('amount'), 'no amount anywhere in the status');
+    h.ctx.officeAppend_(ss, 'DayBook', { id: 'd1', campus: 'LMS1', entry_date: '2026-10-21', direction: 'IN', mode: 'cash', bucket: 'fee', amount_paise: 100 }, { email: 'clerk@example.org' }, {});
+    assert.equal(bank({ id: 'b1', campus: 'LMS1', amount_paise: 4200 }, 'fh-token').success, true, 'after an entry');
+    assert.deepEqual(bankRows().map((r) => [r.id, r.amount_paise, r.seal]), [['old:2', 4200, 'bank-later:b1']], 'the same row, replaced: no second row');
+    assert.equal(h.ctx.officeOpening_(ss).bank, 4200);
+    const au = h.ctx.officeRows_(ss, 'Audit').filter((x) => x.action === 'opening.bankSet');
+    assert.equal(au.length, 1); assert.equal(au[0].who, 'fh@example.org'); assert.equal(JSON.parse(au[0].after).before.amount_paise, 0, 'the old ₹0 is kept in the audit');
+    assert.equal(bank({ id: 'b1', campus: 'LMS1', amount_paise: 4200 }, 'fh-token').duplicate, true, 'a resend');
+    assert.equal(bank({ id: 'b2', campus: 'LMS1', amount_paise: 1 }, 'owner-token').code, 'BANK_OPENING_SET', 'a second set');
+    assert.equal(J(h.ctx.officeDispatch_(h.ctx.officeCaller_('owner-token'), 'opening.bankStatus', {})).schools.find((x) => x.campus === 'LMS1').bank, 'set');
+    const h2 = fresh();
+    h2.seal({ id: 'old', campus: 'LMS1', balances: cash.concat([{ mode: 'bank', bucket: '', amount_paise: 500 }]) }, 'fh-token');
+    const b2 = JSON.parse(JSON.stringify((() => { try { return h2.ctx.officeDispatch_(Object.assign({}, h2.ctx.officeCaller_('fh-token'), { viaGame: true }), 'opening.bankSet', { id: 'b1', campus: 'LMS1', amount_paise: 9 }); } catch (e) { return { code: e.code }; } })()));
+    assert.equal(b2.code, 'BANK_OPENING_SET', 'a real (non-zero) bank opening from a Seal is refused');
+  });
+
   t.test('opening.set after first daybook row returns OPENING_LOCKED', () => {
     const h = fresh();
     const ss = h.ctx.officeOpen_('LMS1', '2026-27');

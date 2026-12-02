@@ -236,12 +236,14 @@ module.exports = function run(t) {
     h.game('gameOpeningSet', { id: 'seal-LMS2', seal: SEAL, balances: JSON.stringify(cashOnly) }, O);
     let b = h.call('daybook.balances', { campus: 'LMS2', date: '2026-10-21' }, 'owner-token');
     assert.deepStrictEqual([b.bank_set, b.opening.cash.fee], [false, 845000], 'the seal leaves the bank unset (no bank row), cash is set');
+    assert.strictEqual(h.call('ledger.summary', { campus: 'LMS2', from: '2026-04-01', to: '2026-10-21' }, 'owner-token').accounts.find((a) => a.id === 'bank:LMS2').opening_unset, true, 'Accounts says the bank opening is not set');
     h.game('gameDaybookAdd', { id: 'f1', entry_date: '2026-10-21', account: 'cash:LMS2', direction: 'IN', bucket: 'fee', category: 'fee_collection', amount_paise: '1000' }, { campus: 'LMS2' });
     assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-1', amount_paise: '2500000' }, { campus: 'LMS2' }).data.code, 'read_only', 'a Fee Clerk can\'t set it');
     const r = h.game('gameOpeningBankSet', { id: 'bk-1', amount_paise: '2500000' }, V);
     assert.deepStrictEqual([r.data.bank_set, r.data.opening.bank, r.data.opening.cash.fee], [true, 2500000, 845000], 'set once, after an entry; the cash opening is untouched');
     b = h.call('daybook.balances', { campus: 'LMS2', date: '2026-10-21' }, 'owner-token');
     assert.deepStrictEqual([b.bank_set, b.opening.bank, b.closing.cash.fee], [true, 2500000, 846000]);
+    assert.strictEqual(h.call('ledger.summary', { campus: 'LMS2', from: '2026-04-01', to: '2026-10-21' }, 'owner-token').accounts.find((a) => a.id === 'bank:LMS2').opening_unset, undefined, 'set: a real balance');
     assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-1', amount_paise: '2500000' }, V).data.duplicate, true, 'a resend of the same id');
     assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-2', amount_paise: '9' }, O).data.code, 'BANK_OPENING_SET', 'a second set, even by the Owner');
     assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-3', amount_paise: '-5' }, O).data.code !== undefined, true);

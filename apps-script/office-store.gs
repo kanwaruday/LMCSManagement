@@ -216,6 +216,18 @@ function officeAppend_(ss, tab, row, caller, opts) {
   return { id: id, duplicate: false };
 }
 
+// 1450: change one existing row in place (index = 0-based among data rows), and audit it with the row before and after. Only for a
+// row the caller's rule says may be replaced (opening.bankSet's old-Seal ₹0 bank row). Caller holds the lock.
+function officeReplaceRow_(ss, tab, index, patch, caller, opts) {
+  const cols = officeCols_(tab), sh = ss.getSheetByName(tab), before = officeRows_(ss, tab)[index];
+  if (!before) throw new Error('NO_ROW');
+  const after = Object.assign({}, before, patch);
+  sh.getRange(index + 2, 1, 1, cols.length).setNumberFormat('@').setValues([cols.map(function (c) { return after[c] === undefined ? '' : after[c]; })]);
+  if (OFFICE_MEMO) OFFICE_MEMO.values = new Map();
+  officeWriteRow_(ss, 'Audit', { id: Utilities.getUuid(), ts: officeNow_().toISOString(), who: caller.email, action: (opts && opts.action) || '',
+    tab: tab, row_id: before.id, campus: (opts && opts.campus) || before.campus || '', after: JSON.stringify({ before: before, after: after }) });
+}
+
 // One Audit row for an event that is not an appended record (e.g. file.view). Caller holds the lock.
 function officeAuditWrite_(ss, caller, action, rowId, campus, after) {
   officeWriteRow_(ss, 'Audit', {

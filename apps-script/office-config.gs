@@ -303,6 +303,7 @@ function officeConfigActions_() {
     'account.opening': { roles: ['FinanceHead', 'Owner'], write: true, run: officeAccountOpening_ },
     'opening.set': { roles: ['FinanceHead', 'Owner'], write: true, run: officeOpeningSet_ },
     'opening.bankSet': { roles: ['FinanceHead', 'Owner'], write: true, run: officeOpeningBankSet_ },   // 1450: the bank opening, once, later
+    'opening.bankStatus': { roles: ['FinanceHead', 'Owner'], write: false, run: officeOpeningBankStatus_ },   // 1450: counts only, for Jarvis
     'heads.hide': { roles: ['FinanceHead', 'Owner'], write: true, run: officeHeadsHide_ },   // lane-d
     'tally.get': { roles: ['FinanceHead', 'Owner'], write: false, run: officeTallyGet_ },     // lane-d: the Tally set-up answers
     'tally.set': { roles: ['FinanceHead', 'Owner'], write: true, run: officeTallySet_ },
@@ -408,7 +409,9 @@ function officeOpeningSet_(ctx, data) {
 
 // 1450 (Uday, 2 Dec: bank balances come later): a cash-only Seal sends no bank line, so the school's bank opening is UNSET, never a silent 0.
 // The Finance Head or the Owner sets it ONCE later through the game, even after Day Book entries exist (the cash opening stays locked as
-// before); a second time is BANK_OPENING_SET. Needs the school's opening (the Seal) first. A retry with the same id is a duplicate.
+// before); a second time is BANK_OPENING_SET. Needs the school's opening (the Seal) first. A resend with the same id is a duplicate.
+// Schools sealed by the old game (before this push) carry a ₹0 bank row written by that Seal ('zero_seal'): it means "not entered", so the
+// one set REPLACES that row in place (no second row) and the Audit row keeps the old ₹0, who and when. Any other existing value is refused.
 function officeOpeningBankSet_(ctx, data) {
   const id = String(data.id || '');
   if (!id) throw new Error('MISSING_ID');
@@ -417,16 +420,38 @@ function officeOpeningBankSet_(ctx, data) {
   const amt = Number(data.amount_paise);
   if (!Number.isInteger(amt) || amt < 0) throw new Error('BAD_AMOUNT');
   const ss = officeOpen_(data.campus, officeFy_(officeToday_()));
-  if (officeRows_(ss, 'Opening').some(function (r) { return r.id === id + ':0'; })) return { opening: officeOpening_(ss), bank_set: true, duplicate: true };
+  const tag = 'bank-later:' + id, rows = officeRows_(ss, 'Opening');
+  if (rows.some(function (r) { return r.seal === tag; })) return { opening: officeOpening_(ss), bank_set: true, duplicate: true };
   if (!officeHasOpening_(ss)) throw officeCoded_('OPENING_NOT_SEALED');
-  if (officeBankOpeningSet_(ss)) throw officeCoded_('BANK_OPENING_SET');
-  officeAppend_(ss, 'Opening', { id: id + ':0', campus: data.campus, mode: 'bank', bucket: '', amount_paise: amt, seal: 'bank-later' }, ctx.caller, { action: 'opening.bankSet', campus: data.campus });
+  const st = officeBankOpeningState_(ss);
+  if (st.state === 'set') throw officeCoded_('BANK_OPENING_SET');
+  if (st.state === 'zero_seal') {
+    officeReplaceRow_(ss, 'Opening', st.index, { amount_paise: amt, seal: tag }, ctx.caller, { action: 'opening.bankSet', campus: data.campus });
+  } else {
+    officeAppend_(ss, 'Opening', { id: id + ':0', campus: data.campus, mode: 'bank', bucket: '', amount_paise: amt, seal: tag }, ctx.caller, { action: 'opening.bankSet', campus: data.campus });
+  }
   return { opening: officeOpening_(ss), bank_set: true };
 }
 
-// 1450: has the school's own bank opening been set in this book (a campus bank row; per-account openings don't count)?
-function officeBankOpeningSet_(ss) {
-  return officeRows_(ss, 'Opening').some(function (r) { return !r.account && r.mode === 'bank'; });
+// 1450: the school's own bank opening in this book: 'unset' (no campus bank row), 'zero_seal' (only the old Seal's ₹0 row: not entered) or
+// 'set'. index = the row (0-based among data rows) of the latest campus bank row. Per-account openings don't count.
+function officeBankOpeningState_(ss) {
+  let index = -1, row = null;
+  officeRows_(ss, 'Opening').forEach(function (r, i) { if (!r.account && r.mode === 'bank') { index = i; row = r; } });
+  if (!row) return { state: 'unset', index: -1 };
+  return { state: Number(row.amount_paise) === 0 && /^ob:/.test(String(row.seal || '')) ? 'zero_seal' : 'set', index: index };
+}
+function officeBankOpeningSet_(ss) { return officeBankOpeningState_(ss).state === 'set'; }
+
+// 1450: Jarvis's counts-only check before anyone sets a bank opening: per school, sealed yes/no and the bank opening's state. No amounts.
+function officeOpeningBankStatus_(ctx) {
+  const lock = officeSchoolLock_(ctx && ctx.caller), out = [];
+  OFFICE_CAMPUSES.filter(function (c) { return !lock || lock(c); }).forEach(function (c) {
+    if (!officeHasBook_(c, officeFy_(officeToday_()))) { out.push({ campus: c, sealed: false, bank: 'no_book' }); return; }
+    const ss = officeOpen_(c, officeFy_(officeToday_()));
+    out.push({ campus: c, sealed: officeHasOpening_(ss), bank: officeBankOpeningState_(ss).state });
+  });
+  return { schools: out };
 }
 
 // The school's own opening (opening.set rows; per-account openings don't count) is in this book.
