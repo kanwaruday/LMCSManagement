@@ -20,7 +20,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 #authRoot{max-width:420px;margin:60px auto}
 .welcome{display:flex;align-items:center;justify-content:space-between;background:var(--lgray);border:1px solid var(--border);border-radius:6px;padding:10px 14px;margin-bottom:12px;flex-wrap:wrap;gap:8px}
 .signout{font-size:11px;color:var(--gray);text-decoration:none}
-body.ro [data-act]:not([data-act="view"]):not([data-act="open"]):not([data-act="close"]):not([data-act="jump"]):not([data-act="role"]):not([data-act="slfilter"]):not([data-act="letter"]):not([data-act="cancelform"]):not([data-act="salclose"]),body.ro #view .foot,body.ro #modal .foot,body.ro #pRejBlock,body.ro #pReviveBlock,body.ro #modalBody .grid:has(input,select,textarea),body.ro #modalBody label.fld,body.ro #modalBody .radio-row,body.ro #refreshTrackerBtn,body.ro #aprLink{display:none!important}
+body.ro [data-act]:not([data-act="view"]):not([data-act="open"]):not([data-act="close"]):not([data-act="jump"]):not([data-act="role"]):not([data-act="slfilter"]):not([data-act="letter"]):not([data-act="cancelform"]):not([data-act="salclose"]),body.ro #view .foot,body.ro #modal .foot,body.ro #pRejBlock,body.ro #pReviveBlock,body.ro #modalBody label.fld,body.ro #modalBody .radio-row,body.ro #refreshTrackerBtn,body.ro #aprLink{display:none!important}
+/* its own rule: a browser without :has() drops only this one, not the hides above */
+body.ro #modalBody .grid:has(input,select,textarea){display:none!important}
 .denied{text-align:center;padding:60px 20px;color:var(--gray)}
 .status-bar{display:flex;align-items:center;gap:8px;font-size:11.5px;padding:7px 12px;border-radius:5px;margin-bottom:12px;background:var(--lgray);color:var(--gray);border:1px solid var(--border)}
 .status-bar.ok{background:rgba(21,128,61,.08);color:var(--green);border-color:rgba(21,128,61,.3)}
@@ -616,7 +618,7 @@ function renderPanel_(row) {
       if (a.status === 'Salary Offer' || a.status === 'MD Academics Interview Scheduled') {
         h += '<div class="grid" style="margin-top:10px"><label class="fld">MD Academics interview<input class="inp" type="datetime-local" id="pMdAt"></label></div>' +
           '<div class="foot"><button type="button" class="btn" data-act="proposemd" data-row="' + row + '">Propose MD interview</button><span class="formmsg" id="mdMsg"></span></div>' +
-          '<p class="note">The MD Academics (an Owner) accepts it; the time is set then.</p>';
+          (READONLY ? '' : '<p class="note">The MD Academics (an Owner) accepts it; the time is set then.</p>');
       }
       if (a.status === 'MD Academics Interview Scheduled') h += '<p class="note">Waiting on the Owner\'s decision on the Salary Offer Approval.</p>';
     }
@@ -626,10 +628,10 @@ function renderPanel_(row) {
   if (a.status === 'Hiring Approved' || a.status === 'Hired') {
     h += '<div class="block" id="pJoin" tabindex="-1"><h4>Joining & documents</h4>';
     if (a.status === 'Hiring Approved' && !READONLY) h += '<div class="grid"><label class="fld">Date of Joining<input class="inp" type="date" id="pDoj" value="' + esc_(a.dateOfJoining || '') + '"></label></div><div class="foot"><button type="button" class="btn" data-act="savedoj" data-row="' + row + '">Save joining date</button><span class="formmsg" id="dojMsg"></span></div>';
-    else if (a.dateOfJoining) h += '<div class="note">Joining ' + esc_(a.dateOfJoining) + '</div>';
+    else if (a.dateOfJoining) h += '<div class="note">Joining ' + esc_(fmtDay_(a.dateOfJoining)) + '</div>';
     if (a.employeeCode) h += '<div style="margin-top:8px">Employee ID <b>' + esc_(a.employeeCode) + '</b> 🔒' + (a.employeeCodeNote ? '<div class="note">' + esc_(a.employeeCodeNote) + '</div>' : '') + '</div>';
-    else if (a.expectedEmployeeCode) h += '<div style="margin-top:8px">Employee ID <b>' + esc_(a.expectedEmployeeCode) + '</b> <span class="note">expected — locked when you press Start Hiring Process</span></div>';
-    else if (!a.dateOfJoining && a.status === 'Hiring Approved') h += '<div class="note" style="margin-top:8px">The Employee ID and Start Hiring Process appear once the joining date is saved.</div>';
+    else if (a.expectedEmployeeCode) h += '<div style="margin-top:8px">Employee ID <b>' + esc_(a.expectedEmployeeCode) + '</b> <span class="note">' + (READONLY ? 'expected' : 'expected — locked when you press Start Hiring Process') + '</span></div>';
+    else if (!a.dateOfJoining && a.status === 'Hiring Approved' && !READONLY) h += '<div class="note" style="margin-top:8px">The Employee ID and Start Hiring Process appear once the joining date is saved.</div>';
     if (a.status === 'Hiring Approved' && a.noOpenRole) h += '<div class="note" style="margin-top:6px;color:#b45309">⚠ No approved position is open for this candidate any more (it may have been closed). Hired will be refused until the Owner approves a New/ Backup Position — check the Approvals tab.</div>';
     if (a.docsMissing && a.docsMissing.length) h += '<div class="note" style="margin-top:6px">Still needed before Hired: <b>' + esc_(a.docsMissing.join(', ')) + '</b> — upload it on the Documents page.</div>';
     else if (a.docsComplete) h += '<div class="note" style="margin-top:6px">✓ Bio-Data is in. The other documents follow within 30 days, tracked on the Documents page.</div>';
@@ -637,7 +639,7 @@ function renderPanel_(row) {
     // the Staff Portal's Documents page) and takes the Principal there; replaces the Google Document Submission Form link.
     if (a.status === 'Hiring Approved' && a.dateOfJoining) {
       if (a.hiringStartedAt) h += '<div class="note" style="margin-top:6px">✓ Hiring process started — they are on the Documents page for the Fee Clerk.</div>';
-      else h += '<div class="note" style="margin-top:6px">Press Start Hiring Process to add them to the Employee Master so documents can be uploaded for them.</div>';
+      else if (!READONLY) h += '<div class="note" style="margin-top:6px">Press Start Hiring Process to add them to the Employee Master so documents can be uploaded for them.</div>';
     }
     h += '<div class="foot">' +
       (a.status === 'Hiring Approved' && a.dateOfJoining ? (a.hiringStartedAt ? '<a class="btn" href="' + DOCS_PAGE_ + '">📁 Open Documents page</a>' : '<button type="button" class="btn primary" data-act="starthire" data-row="' + row + '">Start Hiring Process</button>') : '') +
