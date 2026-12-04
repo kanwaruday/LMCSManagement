@@ -43,6 +43,8 @@ assert.strictEqual(run(hiring, '#x', 'VIEW'), 'today');
   const css = line(page, /body\.ro \[data-act\]:not[^{]+/);
   for (const a of kept) assert.ok(css.includes(':not([data-act="' + a + '"])'), 'css keeps ' + a);
   assert.strictEqual((css.match(/:not\(\[data-act=/g) || []).length, kept.length, 'css and RO_ACTS agree');
+  for (const id of ['pRejBlock', 'pReviveBlock']) assert.ok(page.includes('id="' + id + '"') && css.length && page.includes('body.ro #' + id), id + ' is hidden in a read-only visit');
+  assert.ok(page.includes("'<textarea id=\"pNotes\"' + (READONLY ? ' readonly' : '')") || page.includes('(READONLY ? \' readonly\' : \'\')'), 'the notes box is read-only');
   assert.ok(page.includes('READONLY && RO_ACTS.indexOf(b.dataset.act) === -1'), 'the click handler refuses the rest');
   for (const w of ['reject', 'confirmrej', 'dupsame', 'dupnot', 'interview', 'demo', 'details', 'savenotes', 'unshortlist', 'shortlist', 'salary', 'starthire', 'hire']) assert.ok(!kept.includes(w), w + ' is a write');
   assert.ok(page.includes("READONLY && !['Principal', 'Owner']"), 'ro is for the Principal and the Owner only');
