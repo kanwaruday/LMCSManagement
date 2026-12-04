@@ -37,6 +37,14 @@ assert.strictEqual(run(hiring, '#x', 'VIEW'), 'today');
   assert.strictEqual(run1('?from=game'), 'posted', 'a normal visit still posts');
   assert.strictEqual(run1('?ro=10'), 'posted', 'only ro=1 counts');
   assert.strictEqual((page.match(/fetch\(PDR_BACKEND_URL, \{ method: 'POST'/g) || []).length, 1, 'gasPost_ is the only POST');
+  // every [data-act] in the page is either kept (RO_ACTS) or hidden by the ro stylesheet and refused by the click handler
+  const kept = JSON.parse(line(page, /const RO_ACTS = \[[^\]]*\]/).slice('const RO_ACTS = '.length).replace(/'/g, '"'));
+  for (const a of kept) assert.ok(page.includes('data-act="' + a + '"'), 'RO_ACTS names a real action: ' + a);
+  const css = line(page, /body\.ro \[data-act\]:not[^{]+/);
+  for (const a of kept) assert.ok(css.includes(':not([data-act="' + a + '"])'), 'css keeps ' + a);
+  assert.strictEqual((css.match(/:not\(\[data-act=/g) || []).length, kept.length, 'css and RO_ACTS agree');
+  assert.ok(page.includes('READONLY && RO_ACTS.indexOf(b.dataset.act) === -1'), 'the click handler refuses the rest');
+  for (const w of ['reject', 'confirmrej', 'dupsame', 'dupnot', 'interview', 'demo', 'details', 'savenotes', 'unshortlist', 'shortlist', 'salary', 'starthire', 'hire']) assert.ok(!kept.includes(w), w + ' is a write');
   assert.ok(page.includes("READONLY && !['Principal', 'Owner']"), 'ro is for the Principal and the Owner only');
 }
 
