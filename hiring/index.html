@@ -20,7 +20,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 #authRoot{max-width:420px;margin:60px auto}
 .welcome{display:flex;align-items:center;justify-content:space-between;background:var(--lgray);border:1px solid var(--border);border-radius:6px;padding:10px 14px;margin-bottom:12px;flex-wrap:wrap;gap:8px}
 .signout{font-size:11px;color:var(--gray);text-decoration:none}
-body.ro [data-act]:not([data-act="view"]):not([data-act="open"]):not([data-act="close"]):not([data-act="jump"]):not([data-act="role"]):not([data-act="slfilter"]):not([data-act="letter"]):not([data-act="cancelform"]):not([data-act="salclose"]),body.ro #view .foot,body.ro #modal .foot,body.ro #pRejBlock,body.ro #pReviveBlock,body.ro #modalBody .grid,body.ro #modalBody label.fld,body.ro #modalBody .radio-row,body.ro #refreshTrackerBtn,body.ro #aprLink{display:none!important}
+body.ro [data-act]:not([data-act="view"]):not([data-act="open"]):not([data-act="close"]):not([data-act="jump"]):not([data-act="role"]):not([data-act="slfilter"]):not([data-act="letter"]):not([data-act="cancelform"]):not([data-act="salclose"]),body.ro #view .foot,body.ro #modal .foot,body.ro #pRejBlock,body.ro #pReviveBlock,body.ro #modalBody .grid:has(input,select,textarea),body.ro #modalBody label.fld,body.ro #modalBody .radio-row,body.ro #refreshTrackerBtn,body.ro #aprLink{display:none!important}
 .denied{text-align:center;padding:60px 20px;color:var(--gray)}
 .status-bar{display:flex;align-items:center;gap:8px;font-size:11.5px;padding:7px 12px;border-radius:5px;margin-bottom:12px;background:var(--lgray);color:var(--gray);border:1px solid var(--border)}
 .status-bar.ok{background:rgba(21,128,61,.08);color:var(--green);border-color:rgba(21,128,61,.3)}
@@ -263,6 +263,15 @@ function byRow_(row) { return (DATA.applicants || []).filter(function (a) { retu
 // possible duplicates (same name, other phone), worked out once per load of DATA
 let DUPS_FOR = null, DUPS = {};
 function dups_(a) { if (DUPS_FOR !== DATA) { DUPS = HV.possibleDups_(DATA.applicants); DUPS_FOR = DATA; } return DUPS[a.row] || []; }
+// Read-only visit: the offer's recorded figures as text (the Principal drafted them; the salary window stays closed here)
+function offerFigures_(a) {
+  const b = a.offerBreakdown;
+  if (!b || typeof b !== 'object') return '<p class="note">No figures were recorded on the old page.</p>';
+  const inr = function (v) { return '₹' + (Number(v) || 0).toLocaleString('en-IN'); };
+  const rows = [['Post', [b.designation, b.subjects].filter(Boolean).join(': ')], ['Basic', inr(b.basic)], ['DA', inr(b.da)], ['ADA', inr(b.ada)], ['Cost to the school', inr(b.cti)], ['Take-home, a month', inr(b.net)],
+    ['Experience', (Number(b.lmsExp) || 0) + ' y at LMS + ' + (Number(b.otherExp) || 0) + ' y elsewhere']];
+  return '<table aria-label="Offer figures" style="margin:6px 0;border-collapse:collapse">' + rows.map(function (r) { return '<tr><th scope="row" style="text-align:left;padding:2px 14px 2px 0;font-weight:600">' + esc_(r[0]) + '</th><td>' + esc_(r[1]) + '</td></tr>'; }).join('') + '</table>';
+}
 function active_(a) { return a.status !== 'Rejected' && a.status !== 'Hired'; }
 function reasonGroup_(a) {
   const hit = (DATA.rejectReasons || []).filter(function (r) { return r.label === a.rejectReason; })[0];
@@ -601,8 +610,8 @@ function renderPanel_(row) {
   h += '<div id="formHost"></div></div>';
 
   if (['Demo Done', 'Salary Offer', 'MD Academics Interview Scheduled', 'Hiring Approved', 'Hired'].indexOf(a.status) !== -1) {
-    h += '<div class="block"><h4>Offer</h4><div class="foot" style="margin-top:0"><button type="button" class="btn" data-act="salary" data-row="' + row + '">💰 Salary offer</button>' +
-      (a.salaryOfferAt ? '<span class="note">Offer recorded ' + esc_(fmtDay_(a.salaryOfferAt)) + '</span>' : '') + '</div>';
+    h += '<div class="block"><h4>Offer</h4>' + (a.salaryOfferAt ? '<p class="note">Offer recorded ' + esc_(fmtDay_(a.salaryOfferAt)) + '</p>' : '') + (READONLY ? offerFigures_(a) : '') +
+      '<div class="foot" style="margin-top:0"><button type="button" class="btn" data-act="salary" data-row="' + row + '">💰 Salary offer</button></div>';
     if (a.status !== 'Demo Done') {
       if (a.status === 'Salary Offer' || a.status === 'MD Academics Interview Scheduled') {
         h += '<div class="grid" style="margin-top:10px"><label class="fld">MD Academics interview<input class="inp" type="datetime-local" id="pMdAt"></label></div>' +
@@ -616,7 +625,7 @@ function renderPanel_(row) {
 
   if (a.status === 'Hiring Approved' || a.status === 'Hired') {
     h += '<div class="block" id="pJoin" tabindex="-1"><h4>Joining & documents</h4>';
-    if (a.status === 'Hiring Approved') h += '<div class="grid"><label class="fld">Date of Joining<input class="inp" type="date" id="pDoj" value="' + esc_(a.dateOfJoining || '') + '"></label></div><div class="foot"><button type="button" class="btn" data-act="savedoj" data-row="' + row + '">Save joining date</button><span class="formmsg" id="dojMsg"></span></div>';
+    if (a.status === 'Hiring Approved' && !READONLY) h += '<div class="grid"><label class="fld">Date of Joining<input class="inp" type="date" id="pDoj" value="' + esc_(a.dateOfJoining || '') + '"></label></div><div class="foot"><button type="button" class="btn" data-act="savedoj" data-row="' + row + '">Save joining date</button><span class="formmsg" id="dojMsg"></span></div>';
     else if (a.dateOfJoining) h += '<div class="note">Joining ' + esc_(a.dateOfJoining) + '</div>';
     if (a.employeeCode) h += '<div style="margin-top:8px">Employee ID <b>' + esc_(a.employeeCode) + '</b> 🔒' + (a.employeeCodeNote ? '<div class="note">' + esc_(a.employeeCodeNote) + '</div>' : '') + '</div>';
     else if (a.expectedEmployeeCode) h += '<div style="margin-top:8px">Employee ID <b>' + esc_(a.expectedEmployeeCode) + '</b> <span class="note">expected — locked when you press Start Hiring Process</span></div>';
