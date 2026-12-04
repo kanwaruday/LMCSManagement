@@ -27,6 +27,19 @@ const hiring = line(read('hiring/index.html'), /let VIEW = \(function \(\) \{[^\
 for (const v of ['today', 'appts', 'role', 'actions', 'pool']) assert.strictEqual(run(hiring, '#' + v, 'VIEW'), v, v);
 assert.strictEqual(run(hiring, '#x', 'VIEW'), 'today');
 
+// hiring ?ro=1 (game door "Earlier offers (before 3 Dec)", 4 Dec): read-only. gasPost_ is the page's only writer; its first line must refuse.
+{
+  const page = read('hiring/index.html');
+  const guard = line(page, /function gasPost_\(action, body\) \{\n  if \(READONLY\)[^\n]+\n/);
+  const ro = line(page, /const READONLY = [^\n]+;/);
+  const run1 = (search) => vm.runInNewContext(ro + ';function gasPost_(a, b) {' + guard.split('\n')[1] + " return 'posted'; };gasPost_('updatehiringstatus', {})", { location: { search }, Promise });
+  assert.strictEqual(typeof run1('?from=game&ro=1').then, 'function', 'ro refuses (a resolved promise)');
+  assert.strictEqual(run1('?from=game'), 'posted', 'a normal visit still posts');
+  assert.strictEqual(run1('?ro=10'), 'posted', 'only ro=1 counts');
+  assert.strictEqual((page.match(/fetch\(PDR_BACKEND_URL, \{ method: 'POST'/g) || []).length, 1, 'gasPost_ is the only POST');
+  assert.ok(page.includes("READONLY && !['Principal', 'Owner']"), 'ro is for the Principal and the Owner only');
+}
+
 // owner/people.html and coordinator/hq.html are retired (batch (a), 25 Nov; tests/retired checks their stubs): their deep-link checks went
 // with them.
 console.log('deep links: ok');
