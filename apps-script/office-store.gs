@@ -92,6 +92,36 @@ function officeReadTab_(campus, fy, tab) {
   return officeRows_(ss, tab);
 }
 
+// Day Book Phase A (V2, 7 Dec): a campus book for the game's export to APPEND to, opened by id, never through officeOpen_: `tab` and Audit
+// must already exist with their full headers. A missing tab is NO_TAB, a short or wrong header HEADER_MISMATCH (same where as officeReadTab_);
+// nothing is created, widened or rewritten here. The rows themselves go in through officeAppend_ (once per id).
+function officeSyncBook_(campus, fy, tab) {
+  const id = PropertiesService.getScriptProperties().getProperty(officeBookKey_(campus, fy));
+  if (!id) throw new Error('NO_BOOK');
+  const ss = SpreadsheetApp.openById(id);
+  [tab, 'Audit'].forEach(function (t) {
+    const sh = ss.getSheetByName(t);
+    if (!sh) throw officeCoded_('NO_TAB');
+    const columns = OFFICE_TABLES[t], n = sh.getLastColumn();
+    const head = n ? sh.getRange(1, 1, 1, n).getValues()[0].map(String) : [];
+    while (head.length && head[head.length - 1] === '') head.pop();
+    let at = officeHeaderMismatch_(head, columns);
+    if (at === -1 && head.length < columns.length) at = head.length;   // short: a write would land under no header
+    if (at !== -1) {
+      const err = new Error('HEADER_MISMATCH: ' + t + '!' + (at + 1));
+      err.code = 'HEADER_MISMATCH'; err.where = t + '!' + (at + 1) + ':' + (columns[at] || 'extra_column');
+      throw err;
+    }
+  });
+  return ss;
+}
+
+// One Config tab, READ ONLY (officeConfigBook_ creates and extends tabs): a missing tab reads as no rows.
+function officeReadConfigTab_(tab) {
+  const ss = officeConfig_(), sh = ss.getSheetByName(tab);
+  return sh ? officeRows_(ss, tab) : [];
+}
+
 // Sheets throws past the grid, so widen it to `n` columns before writing there.
 function officeWidenGrid_(sheet, n) {
   if (sheet.getMaxColumns() < n) sheet.insertColumnsAfter(sheet.getMaxColumns(), n - sheet.getMaxColumns());

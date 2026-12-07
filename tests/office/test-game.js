@@ -335,6 +335,75 @@ module.exports = function run(t) {
     assert.strictEqual(sh.getRange(1, 1, 1, 12).getValues()[0].filter(String).length, 3, 'the header was not extended');
   });
 
+  t.test('Day Book Phase A: sync import appends the game\'s rows once per id, Owner role only, and never changes an existing row', () => {
+    const h = fresh();
+    const O = { role: 'owner', email: 'daybook-export@game.invalid' };
+    const imp = (p, o) => h.game('gameSyncImport', Object.assign({ fy: '2026-27', tab: 'DayBook' }, p), Object.assign({}, O, o));
+    const row = { id: 'n1', campus: 'LMS9', entry_date: '2026-10-21', direction: 'OUT', mode: 'cash', bucket: 'petty', category: 'stationery', amount_paise: 1200, account: 'cash:LMS1', source: 'game', created_by: 'Fee Clerk', created_at: '1999-01-01', extra: 'x' };
+    const r = imp({ rows: JSON.stringify([row]) });
+    assert.deepStrictEqual(r.data, { added: 1, duplicate: 0, refused: 0 });
+    const book = h.ctx.officeRows_(h.ctx.officeOpen_('LMS1', '2026-27'), 'DayBook');
+    const got = book.filter((x) => x.id === 'n1')[0];
+    assert.strictEqual(got.campus, 'LMS1', 'the campus is the proxy\'s school, never the row\'s');
+    assert.strictEqual(got.created_by, 'Fee Clerk'); assert.strictEqual(got.amount_paise, 1200); assert.strictEqual(got.extra, undefined);
+    assert.deepStrictEqual(imp({ rows: JSON.stringify([Object.assign({}, row, { amount_paise: 9999 })]) }).data, { added: 0, duplicate: 1, refused: 0 }, 'a changed resend is a duplicate');
+    assert.strictEqual(h.ctx.officeRows_(h.ctx.officeOpen_('LMS1', '2026-27'), 'DayBook').filter((x) => x.id === 'n1')[0].amount_paise, 1200, 'the existing row is never changed');
+    assert.ok(h.ctx.officeRows_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Audit').some((a) => a.action === 'sync.import' && a.row_id === 'n1' && a.who === 'daybook-export@game.invalid'));
+    assert.strictEqual(imp({ tab: 'Pending', rows: '[]' }).data.code, 'BAD_INPUT');
+    assert.strictEqual(imp({ rows: '[]' }).data.code, 'BAD_INPUT');
+    assert.strictEqual(imp({ rows: JSON.stringify(Array(201).fill(row)) }).data.code, 'BAD_INPUT');
+    assert.strictEqual(imp({ rows: JSON.stringify([{ amount_paise: 1 }]) }).data.code, 'MISSING_ID');
+    assert.strictEqual(imp({ fy: '2020-21', rows: JSON.stringify([row]) }).data.code, 'NO_BOOK');
+    assert.strictEqual(imp({ rows: JSON.stringify([row]) }, { role: 'fee_clerk' }).data.code, 'read_only');
+    assert.strictEqual(imp({ rows: JSON.stringify([row]) }, { role: 'accounts_verifier' }).data.code, 'unknown_action');
+    assert.deepStrictEqual(imp({ rows: JSON.stringify([row]) }, { key: 'x' }), { success: false, error: 'not_authorized' });
+  });
+
+  t.test('Day Book Phase A: sync import never makes a tab or a header cell: a missing tab is NO_TAB, a short or wrong header HEADER_MISMATCH', () => {
+    const h = fresh();
+    const b = h.addBook('LMS2', '2026-27', { opening: false });
+    const imp = (tab, rows) => h.game('gameSyncImport', { fy: '2026-27', tab, rows: JSON.stringify(rows) }, { role: 'owner', campus: 'LMS2', email: 'daybook-export@game.invalid' });
+    const r = imp('DayBook', [{ id: 'n1', entry_date: '2026-10-21', amount_paise: 100 }]);
+    assert.strictEqual(r.data.code, 'NO_TAB');
+    assert.strictEqual(b.getSheetByName('DayBook'), null, 'no tab was created');
+    const sh = b.insertSheet('Closes'); sh.getRange(1, 1, 1, 3).setValues([['id', 'campus', 'close_date']]);
+    const au = b.insertSheet('Audit'); au.getRange(1, 1, 1, 8).setValues([['id', 'ts', 'who', 'action', 'tab', 'row_id', 'campus', 'after']]);
+    const s = imp('Closes', [{ id: 'c1', close_date: '2026-10-20', closing_json: '{}' }]);
+    assert.deepStrictEqual([s.data.code, s.data.where], ['HEADER_MISMATCH', 'Closes!4:closing_json'], 'a short header is refused, not extended');
+    assert.strictEqual(sh.getRange(1, 1, 1, 12).getValues()[0].filter(String).length, 3);
+    assert.strictEqual(sh.getLastRow(), 1, 'nothing was written');
+  });
+
+  t.test('Day Book Phase A: a bank-later opening replaces the old Seal\'s ₹0 bank row (as opening.bankSet), a resend is a duplicate, a set bank opening is refused', () => {
+    const h = fresh();
+    const ss = h.ctx.officeOpen_('LMS1', '2026-27');
+    h.ctx.officeWriteRow_(ss, 'Opening', { id: 'ob1:bank', campus: 'LMS1', mode: 'bank', bucket: '', amount_paise: 0, seal: SEAL });
+    const imp = (rows) => h.game('gameSyncImport', { fy: '2026-27', tab: 'Opening', rows: JSON.stringify(rows) }, { role: 'owner', email: 'daybook-export@game.invalid' }).data;
+    const bank = { id: 'b1:0', mode: 'bank', bucket: '', amount_paise: 777700, seal: 'bank-later:b1' };
+    assert.deepStrictEqual(imp([bank]), { added: 1, duplicate: 0, refused: 0 });
+    const banks = () => h.ctx.officeRows_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Opening').filter((r) => r.mode === 'bank' && !r.account);
+    assert.deepStrictEqual(banks().map((r) => [r.amount_paise, r.seal]), [[777700, 'bank-later:b1']], 'replaced in place, no second row');
+    assert.deepStrictEqual(imp([bank]), { added: 0, duplicate: 1, refused: 0 });
+    assert.deepStrictEqual(imp([{ id: 'b2:0', mode: 'bank', bucket: '', amount_paise: 5, seal: 'bank-later:b2' }]), { added: 0, duplicate: 0, refused: 1 });
+    assert.strictEqual(banks().length, 1);
+  });
+
+  t.test('Day Book Phase A: sync config reads accounts, the latest limit per school, collections, vehicles and hidden heads, and writes nothing', () => {
+    const h = fresh();
+    const cfg = h.ctx.officeConfigBook_();
+    h.ctx.officeWriteRow_(cfg, 'Settings', { key: 'approval_limit:LMS1', value: '100000' });
+    h.ctx.officeWriteRow_(cfg, 'Settings', { key: 'approval_limit:LMS1', value: '300000' });
+    h.ctx.officeWriteRow_(cfg, 'Settings', { key: 'fund_transfer_emails', value: 'a@example.org' });
+    h.ctx.officeWriteRow_(cfg, 'HiddenHeads', { campus: 'LMS1', category: 'stationery', hidden: 'true' });
+    h.ctx.officeWriteRow_(cfg, 'HiddenHeads', { campus: 'LMS1', category: 'fuel', hidden: 'true' });
+    h.ctx.officeWriteRow_(cfg, 'HiddenHeads', { campus: 'LMS1', category: 'fuel', hidden: 'false' });
+    const r = h.game('gameSyncConfig', {}, { role: 'owner' });
+    assert.deepStrictEqual(r.data.settings, [{ key: 'approval_limit:LMS1', value: '300000' }], 'only the latest limit; other settings stay home');
+    assert.deepStrictEqual(r.data.hidden_heads, { LMS1: ['stationery'] });
+    assert.ok(Array.isArray(r.data.accounts) && Array.isArray(r.data.collections) && Array.isArray(r.data.vehicles));
+    assert.strictEqual(h.game('gameSyncConfig', {}, { role: 'fee_clerk' }).data.code, 'FORBIDDEN_ROLE');
+  });
+
   t.test('batch 5: the Owner or the verifier closes a day and signs a deposit; only the Owner reopens; a Fee Clerk or Principal does none', () => {
     const h = fresh();
     h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Deposits', { id: 'dp1', campus: 'LMS1', covers_date: '2026-10-20', amount_paise: 5000, bank_ref: 'CH-1', file_id: 'slip' });

@@ -77,6 +77,8 @@ var OFFICE_GAME_ACTIONS = {
   gamePayReqPaid: { act: 'payreq.paid', write: true, owner: true, verifier: true },
   gamePayReqProof: { act: 'payreq.proof', write: true, owner: true, verifier: true },
   gameSyncExport: { act: 'sync.export', owner: true, num: ['offset', 'limit'] }, // lane-d: read-only paged tab copy for the Mac sync (Owner role)
+  gameSyncImport: { act: 'sync.import', write: true, owner: true, json: ['rows'] },   // Day Book Phase A: the game's rows into the sheet, append only (Owner role, the Mac's export)
+  gameSyncConfig: { act: 'sync.config', owner: true },                                 // Day Book Phase A: accounts, limits, collections, vehicles, hidden heads, read only
   // lane-d batch 5 (parity audit): the day's close, its reopen, and the Finance Head's deposit signature, as the office's own actions
   gameDayClose: { act: 'day.close', write: true, owner: true, verifier: true },   // the Finance Head (verifier) or the Owner
   gameDayReopen: { act: 'day.reopen', write: true, owner: true },                  // the Owner only

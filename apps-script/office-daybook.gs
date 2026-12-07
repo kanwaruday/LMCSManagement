@@ -20,6 +20,9 @@ function officeDaybookActions_() {
     'payreq.decide': { roles: ['FinanceHead', 'Owner'], write: true, run: officePayRequestDecide_ },
     'payreq.paid': { roles: ['FinanceHead', 'Owner'], write: true, run: officePayRequestPaid_ },
     'payreq.proof': { roles: ['FinanceHead', 'Owner'], write: true, run: officePayRequestProof_ },
+    // Day Book Phase A: the game's own rows into the sheet (append only, by id), and the config the game's rules need (read only)
+    'sync.import': { roles: ['Owner'], write: true, run: officeSyncImport_ },
+    'sync.config': { roles: ['Owner'], write: false, run: officeSyncConfig_ },
     'sync.export': { roles: ['Owner'], write: false, run: officeSyncExport_ }, // lane-d: read-only copy of one tab, paged, for the Mac sync into the game's database
     'daybook.decide': { roles: ['Principal', 'Owner'], write: true, run: officeDaybookDecide_ },
   };
@@ -509,4 +512,53 @@ function officeSyncExport_(ctx, data) {
   if (!officeHasBook_(data.campus, data.fy)) return { rows: [], total: 0, no_book: true };
   const all = officeReadTab_(data.campus, data.fy, data.tab).filter(function (r) { return String(r.id || '') !== ''; });   // Day Book #3: read only, never adds tabs or header cells
   return { rows: all.slice(offset, offset + limit), total: all.length, no_book: false };
+}
+
+// Day Book Phase A (lms-game 1540-1541): a switched school's Day Book lives in the game; the sheet becomes its export. The Mac's
+// daybook-export.mjs sends the rows the game wrote, one tab and one financial year per call, at most 200. Append only: a row whose id is
+// already in the tab is a duplicate, never changed. One exception, as opening.bankSet itself does: a bank-later opening replaces the old
+// Seal's ₹0 bank row in place (audited before and after). No new tab or header cell is ever made (officeSyncBook_).
+// ponytail: the fuel and service mirrors are not refreshed here (they open books through officeOpen_); the daily refresh picks the rows up.
+var OFFICE_IMPORT_TABS = ['DayBook', 'Opening', 'Closes', 'Reopens', 'CashCounts', 'Deposits', 'DepositSigns'];
+function officeSyncImport_(ctx, data) {
+  if (OFFICE_IMPORT_TABS.indexOf(data.tab) === -1) throw new Error('BAD_INPUT');
+  if (!/^\d{4}-\d{2}$/.test(String(data.fy || ''))) throw new Error('BAD_INPUT');
+  if (OFFICE_CAMPUSES.indexOf(data.campus) === -1) throw new Error('MISSING_CAMPUS');
+  const rows = data.rows;
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > 200) throw new Error('BAD_INPUT');
+  const ss = officeSyncBook_(data.campus, data.fy, data.tab), cols = OFFICE_TABLES[data.tab];
+  let added = 0, duplicate = 0, refused = 0;
+  rows.forEach(function (r) {
+    if (!r || typeof r !== 'object' || !r.id) throw new Error('MISSING_ID');
+    const row = {};
+    cols.forEach(function (c) { if (c !== 'created_at' && c !== 'created_by' && r[c] !== undefined && r[c] !== null) row[c] = r[c]; });
+    row.campus = data.campus;
+    const opts = { action: 'sync.import', campus: data.campus, createdBy: String(r.created_by || 'game:native') };
+    if (data.tab === 'Opening' && /^bank-later:/.test(String(row.seal || '')) && !officeRows_(ss, 'Opening').some(function (o) { return String(o.id) === String(row.id) || o.seal === row.seal; })) {
+      const st = officeBankOpeningState_(ss);
+      if (st.state === 'zero_seal') { officeReplaceRow_(ss, 'Opening', st.index, { amount_paise: row.amount_paise, seal: row.seal }, ctx.caller, opts); added++; return; }
+      if (st.state === 'set') { refused++; return; }   // the sheet already has a bank opening: reported, never a second one
+    }
+    if (data.tab === 'Opening' && /^bank-later:/.test(String(row.seal || '')) && officeRows_(ss, 'Opening').some(function (o) { return o.seal === row.seal; })) { duplicate++; return; }
+    if (officeAppend_(ss, data.tab, row, ctx.caller, opts).duplicate) duplicate++; else added++;
+  });
+  return { added: added, duplicate: duplicate, refused: refused };
+}
+
+// The config the game's Day Book rules read, READ ONLY: the Config Accounts rows (the default cash:/bank: are the game's own), the latest
+// approval_limit:* setting per key, collection heads (latest per id), vehicles, and each school's hidden heads. A missing tab is no rows.
+function officeSyncConfig_() {
+  const lastBy = function (rows, key) { const at = {}, out = []; rows.forEach(function (r) { const k = key(r); if (at[k] === undefined) { at[k] = out.length; out.push(r); } else out[at[k]] = r; }); return out; };
+  const settings = lastBy(officeReadConfigTab_('Settings').filter(function (r) { return /^approval_limit:/.test(String(r.key)); }), function (r) { return r.key; })
+    .map(function (r) { return { key: r.key, value: String(r.value) }; });
+  const hidden = {};
+  lastBy(officeReadConfigTab_('HiddenHeads'), function (r) { return r.campus + '|' + r.category; })
+    .forEach(function (r) { if (String(r.hidden) === 'true') (hidden[r.campus] = hidden[r.campus] || []).push(r.category); });
+  return {
+    accounts: officeReadConfigTab_('Accounts').map(function (r) { return { id: r.id, label: r.label, kind: r.kind, campus: r.campus, active: officeActiveCell_(r.active) }; }),
+    settings: settings,
+    collections: lastBy(officeReadConfigTab_('Collections'), function (r) { return r.id; }).map(function (r) { return { id: r.id, label: r.label, active: officeActiveCell_(r.active) }; }),
+    vehicles: officeReadConfigTab_('Vehicles').map(function (r) { return { reg: r.reg, label: r.label, kind: r.kind, campus: r.campus, active: officeActiveCell_(r.active) }; }),
+    hidden_heads: hidden,
+  };
 }
