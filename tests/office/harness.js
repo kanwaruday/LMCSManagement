@@ -114,7 +114,7 @@ function boot(fixture, opts) {
     console,
     Logger: { log: (m) => (drive.logs = drive.logs || []).push(String(m)) },
     DriveApp: drive.app,
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), getProperties: () => Object.assign({}, props) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k in props ? props[k] : null), getProperties: () => Object.assign({}, props), setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: (k) => { delete props[k]; } }) },
     SpreadsheetApp: {
       openById: (id) => { counter.open++; if (!books[id]) throw new Error('No fake workbook for ' + id); return books[id]; },
       flush() {},

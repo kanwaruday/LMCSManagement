@@ -23,6 +23,7 @@ function officeDaybookActions_() {
     // Day Book Phase A: the game's own rows into the sheet (append only, by id), and the config the game's rules need (read only)
     'sync.import': { roles: ['Owner'], write: true, run: officeSyncImport_ },
     'sync.config': { roles: ['Owner'], write: false, run: officeSyncConfig_ },
+    'sync.native': { roles: ['Owner'], write: true, run: officeSyncNative_ },   // the switch tells the office (daybook-switch.mjs)
     'sync.export': { roles: ['Owner'], write: false, run: officeSyncExport_ }, // lane-d: read-only copy of one tab, paged, for the Mac sync into the game's database
     'daybook.decide': { roles: ['Principal', 'Owner'], write: true, run: officeDaybookDecide_ },
   };
@@ -561,4 +562,15 @@ function officeSyncConfig_() {
     vehicles: officeReadConfigTab_('Vehicles').map(function (r) { return { reg: r.reg, label: r.label, kind: r.kind, campus: r.campus, active: officeActiveCell_(r.active) }; }),
     hidden_heads: hidden,
   };
+}
+
+// Day Book Phase A: which schools' Day Books run in the game. daybook-switch.mjs sets it right after the game's own switch (on or off).
+var OFFICE_NATIVE_GUARDED = ['daybook.add', 'daybook.reverse', 'daybook.count', 'deposit.add', 'day.close', 'day.reopen', 'opening.set', 'opening.bankSet', 'daybook.decide'];
+function officeIsNative_(campus) { return PropertiesService.getScriptProperties().getProperty('OFFICE_NATIVE_' + String(campus).toUpperCase()) === 'on'; }
+function officeSyncNative_(ctx, data) {
+  if (OFFICE_CAMPUSES.indexOf(data.campus) === -1) throw new Error('MISSING_CAMPUS');
+  if (typeof data.on !== 'boolean') throw new Error('BAD_INPUT');
+  const props = PropertiesService.getScriptProperties(), key = 'OFFICE_NATIVE_' + data.campus;
+  if (data.on) props.setProperty(key, 'on'); else props.deleteProperty(key);
+  return { campus: data.campus, on: data.on };
 }

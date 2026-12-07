@@ -404,6 +404,19 @@ module.exports = function run(t) {
     assert.strictEqual(h.game('gameSyncConfig', {}, { role: 'fee_clerk' }).data.code, 'FORBIDDEN_ROLE');
   });
 
+  t.test('Day Book Phase A: a switched school refuses the office\'s own Day Book writes (NATIVE_BOOK); sync.import and other schools still write', () => {
+    const h = fresh();
+    const O = { role: 'owner', email: 'daybook-export@game.invalid' };
+    assert.deepStrictEqual(h.game('gameSyncNative', { on: 'true' }, O).data, { campus: 'LMS1', on: true });
+    const add = (campus) => h.game('gameDaybookAdd', { id: 'x-' + campus, entry_date: '2026-10-21', direction: 'IN', account: 'cash:' + campus, bucket: 'fee', category: 'fee_collection', amount_paise: '500', charged_to: campus }, { campus });
+    assert.strictEqual(add('LMS1').data.code, 'NATIVE_BOOK');
+    assert.strictEqual(add('LMS2').data.duplicate, false, 'another school is untouched');
+    assert.strictEqual(h.game('gameSyncImport', { fy: '2026-27', tab: 'DayBook', rows: JSON.stringify([{ id: 'n1', entry_date: '2026-10-21', direction: 'IN', mode: 'cash', bucket: 'fee', category: 'fee_collection', amount_paise: 500 }]) }, O).data.added, 1);
+    assert.strictEqual(h.game('gameSyncNative', { on: 'true' }, { role: 'fee_clerk' }).data.code, 'read_only');
+    h.game('gameSyncNative', { on: 'false' }, O);
+    assert.strictEqual(add('LMS1').data.duplicate, false, 'switched back: the office writes again');
+  });
+
   t.test('batch 5: the Owner or the verifier closes a day and signs a deposit; only the Owner reopens; a Fee Clerk or Principal does none', () => {
     const h = fresh();
     h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Deposits', { id: 'dp1', campus: 'LMS1', covers_date: '2026-10-20', amount_paise: 5000, bank_ref: 'CH-1', file_id: 'slip' });
