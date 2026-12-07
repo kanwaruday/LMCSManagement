@@ -71,6 +71,26 @@ function officeOpen_(campus, fy) {
   return ss;
 }
 
+// Day Book #3 (V2, 7 Dec): one tab of a campus book, READ ONLY. Unlike officeOpen_ it never creates a missing tab or appends missing header
+// cells (the Mac's sync and reconciliation must not write to a live sheet): a missing tab reads as no rows; a header that is not a prefix of the
+// tab's columns is still HEADER_MISMATCH (same code and place as officeEnsureHeader_); a header short of the newest columns just reads them as blank.
+function officeReadTab_(campus, fy, tab) {
+  const id = PropertiesService.getScriptProperties().getProperty(officeBookKey_(campus, fy));
+  if (!id) throw new Error('NO_BOOK');
+  const ss = SpreadsheetApp.openById(id), sh = ss.getSheetByName(tab);
+  if (!sh) return [];
+  const columns = OFFICE_TABLES[tab], n = sh.getLastColumn();
+  const head = n ? sh.getRange(1, 1, 1, n).getValues()[0].map(String) : [];
+  while (head.length && head[head.length - 1] === '') head.pop();
+  const at = officeHeaderMismatch_(head, columns);
+  if (at !== -1) {
+    const err = new Error('HEADER_MISMATCH: ' + tab + '!' + (at + 1));
+    err.code = 'HEADER_MISMATCH'; err.where = tab + '!' + (at + 1) + ':' + (columns[at] || 'extra_column');
+    throw err;
+  }
+  return officeRows_(ss, tab);
+}
+
 // Sheets throws past the grid, so widen it to `n` columns before writing there.
 function officeWidenGrid_(sheet, n) {
   if (sheet.getMaxColumns() < n) sheet.insertColumnsAfter(sheet.getMaxColumns(), n - sheet.getMaxColumns());

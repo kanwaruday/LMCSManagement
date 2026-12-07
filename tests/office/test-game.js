@@ -315,9 +315,21 @@ module.exports = function run(t) {
     const h = fresh();
     h.game('gameSyncExport', { fy: '2026-27', tab: 'DayBook' }, { role: 'owner' }); // the book and its tabs exist
     h.books['BOOK-LMS1-2026-27'].getSheetByName('DayBook').getRange(1, 3, 1, 1).setValues([['Some Person 98765']]);
-    const r = h.game('gameSyncExport', { fy: '2026-27', tab: 'Opening' }, { role: 'owner' });
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(r)), { success: true, data: { ok: false, code: 'HEADER_MISMATCH', where: 'DayBook!3:entry_date' } }, 'the whole book is refused, and it names the bad tab');
+    const r = h.game('gameSyncExport', { fy: '2026-27', tab: 'DayBook' }, { role: 'owner' });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(r)), { success: true, data: { ok: false, code: 'HEADER_MISMATCH', where: 'DayBook!3:entry_date' } }, 'the bad tab is refused, and named');
     assert.doesNotMatch(JSON.stringify(r), /Person|98765/);
+    assert.strictEqual(h.game('gameSyncExport', { fy: '2026-27', tab: 'Opening' }, { role: 'owner' }).data.ok, undefined, 'Day Book #3: the export reads one tab only, so a good tab still reads (the recon reports the bad one)');
+  });
+
+  t.test('Day Book #3: the sync export never writes to a sheet: a missing tab reads as no rows (no tab created), a short header is not extended', () => {
+    const h = fresh();
+    const b = h.addBook('LMS2', '2026-27', { opening: false });   // an empty book: no tabs at all
+    const r = h.game('gameSyncExport', { fy: '2026-27', tab: 'DayBook' }, { role: 'owner', campus: 'LMS2' });
+    assert.deepStrictEqual([r.data.total, r.data.rows.length, r.data.no_book], [0, 0, false]);
+    assert.strictEqual(b.getSheetByName('DayBook'), null, 'no tab was created');
+    const sh = b.insertSheet('Opening'); sh.getRange(1, 1, 1, 3).setValues([['id', 'campus', 'mode']]);   // a header short of the newest columns
+    h.game('gameSyncExport', { fy: '2026-27', tab: 'Opening' }, { role: 'owner', campus: 'LMS2' });
+    assert.strictEqual(sh.getRange(1, 1, 1, 12).getValues()[0].filter(String).length, 3, 'the header was not extended');
   });
 
   t.test('batch 5: the Owner or the verifier closes a day and signs a deposit; only the Owner reopens; a Fee Clerk or Principal does none', () => {

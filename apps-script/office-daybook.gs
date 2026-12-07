@@ -512,6 +512,6 @@ function officeSyncExport_(ctx, data) {
   const offset = Number(data.offset || 0), limit = Math.min(Number(data.limit || 500), 500);
   if (!(offset >= 0 && limit >= 1)) throw new Error('BAD_INPUT');
   if (!officeHasBook_(data.campus, data.fy)) return { rows: [], total: 0, no_book: true };
-  const all = officeRows_(officeOpen_(data.campus, data.fy), data.tab).filter(function (r) { return String(r.id || '') !== ''; });
+  const all = officeReadTab_(data.campus, data.fy, data.tab).filter(function (r) { return String(r.id || '') !== ''; });   // Day Book #3: read only, never adds tabs or header cells
   return { rows: all.slice(offset, offset + limit), total: all.length, no_book: false };
 }
