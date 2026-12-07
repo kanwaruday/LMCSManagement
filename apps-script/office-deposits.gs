@@ -88,6 +88,9 @@ function officeDepositSign_(ctx, data) {
     return officeRows_(b, 'Deposits').some(function (d) { return d.id === String(data.deposit_id) && d.campus === data.campus; });
   })[0];
   if (!home) throw new Error('NOT_FOUND');
+  // Day Book Phase A (fresh review #5): a deposit the game wrote (its sync.import Audit row says so) is signed in the game (the sheet gets the sign by export); a deposit made here before
+  // the switch is still signed here
+  if (officeIsNative_(data.campus) && officeRows_(home, 'Audit').some(function (a) { return a.action === 'sync.import' && a.tab === 'Deposits' && a.row_id === String(data.deposit_id); })) throw officeCoded_('NATIVE_BOOK');
   const signs = officeRows_(home, 'DepositSigns');
   if (signs.some(function (s) { return s.id === String(data.id); })) return { id: String(data.id), duplicate: true }; // retry
   if (signs.some(function (s) { return s.deposit_id === String(data.deposit_id); })) throw officeCoded_('ALREADY_SIGNED');

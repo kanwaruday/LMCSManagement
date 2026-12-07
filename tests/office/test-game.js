@@ -413,6 +413,12 @@ module.exports = function run(t) {
     assert.strictEqual(add('LMS2').data.duplicate, false, 'another school is untouched');
     assert.strictEqual(h.game('gameSyncImport', { fy: '2026-27', tab: 'DayBook', rows: JSON.stringify([{ id: 'n1', entry_date: '2026-10-21', direction: 'IN', mode: 'cash', bucket: 'fee', category: 'fee_collection', amount_paise: 500 }]) }, O).data.added, 1);
     assert.strictEqual(h.game('gameSyncNative', { on: 'true' }, { role: 'fee_clerk' }).data.code, 'read_only');
+    // a deposit the game wrote is signed in the game; one made here before the switch is still signed here
+    h.game('gameSyncImport', { fy: '2026-27', tab: 'Deposits', rows: JSON.stringify([{ id: 'gd1', covers_date: '2026-10-20', amount_paise: 500, bank_ref: 'R', file_id: 'f' }]) }, O);
+    h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Deposits', { id: 'od1', campus: 'LMS1', covers_date: '2026-10-19', amount_paise: 500, bank_ref: 'R', file_id: 'f', created_by: 'c1@example.org' });
+    const sign = (id, dep) => h.game('gameDepositSign', { id, deposit_id: dep }, { role: 'accounts_verifier', email: 'v@example.org' }).data;
+    assert.strictEqual(sign('s1', 'gd1').code, 'NATIVE_BOOK');
+    assert.strictEqual(sign('s2', 'od1').duplicate, false);
     h.game('gameSyncNative', { on: 'false' }, O);
     assert.strictEqual(add('LMS1').data.duplicate, false, 'switched back: the office writes again');
   });

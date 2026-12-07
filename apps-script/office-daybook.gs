@@ -520,9 +520,9 @@ function officeSyncExport_(ctx, data) {
 // already in the tab is a duplicate, never changed. One exception, as opening.bankSet itself does: a bank-later opening replaces the old
 // Seal's ₹0 bank row in place (audited before and after). No new tab or header cell is ever made (officeSyncBook_).
 // ponytail: the fuel and service mirrors are not refreshed here (they open books through officeOpen_); the daily refresh picks the rows up.
-var OFFICE_IMPORT_TABS = ['DayBook', 'Opening', 'Closes', 'Reopens', 'CashCounts', 'Deposits', 'DepositSigns'];
+var OFFICE_SYNC_IMPORT_TABS = ['DayBook', 'Opening', 'Closes', 'Reopens', 'CashCounts', 'Deposits', 'DepositSigns'];
 function officeSyncImport_(ctx, data) {
-  if (OFFICE_IMPORT_TABS.indexOf(data.tab) === -1) throw new Error('BAD_INPUT');
+  if (OFFICE_SYNC_IMPORT_TABS.indexOf(data.tab) === -1) throw new Error('BAD_INPUT');
   if (!/^\d{4}-\d{2}$/.test(String(data.fy || ''))) throw new Error('BAD_INPUT');
   if (OFFICE_CAMPUSES.indexOf(data.campus) === -1) throw new Error('MISSING_CAMPUS');
   const rows = data.rows;
