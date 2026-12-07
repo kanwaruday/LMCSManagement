@@ -142,11 +142,18 @@ function gamePayStep_(caller, p, schools) {
 // uses. Idempotent: the code already there with the same Full Basic = already; with a different Basic = refused (the Owner fixes it on payroll).
 // Logged in 'Game Actions' (who, joining month, code), never a figure; a refusal never carries the Basic.
 const GAME_PAY_CODE_RE = /^[A-Z]{3}\/\d{2}\/\d{2}\/\d{3,}$/;
+// the school each employee-code prefix belongs to (the Roster's STAFF_SCHOOL_PREFIX, which lives in another project): a code from another school is refused (guardian M2)
+const GAME_PAY_PREFIX = { LMS1: 'KUL', LMS2: 'KEL', LMS3: 'DUN', LMS4: 'NCM', LMS5: 'SAY', LMS6: 'JOG', HES: 'HES' };
+/** text written to a sheet cell: a leading = + - @ would be read as a formula, so it gets a quote in front (guardian H1) */
+function gamePayCell_(v) { const t = String(v == null ? '' : v).trim(); return /^[=+\-@\t\r]/.test(t) ? "'" + t : t; }
+function gamePayNameKey_(v) { return String(v || '').replace(/^'/, '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+function gamePayRealDate_(doj) { const m = String(doj).match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) return false; const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]; }
 function gamePayAddHire_(caller, p, schools) {
   const entity = String(p.campus || '').toUpperCase();
   if (schools.indexOf(entity) === -1) return gamePayNo_('not_found'); // only a school the proxy says this Owner reaches
   const code = String(p.code || '').trim(), doj = String(p.doj || ''), name = String(p.name || '').trim(), basic = Math.round(Number(p.fullBasic));
-  if (!GAME_PAY_CODE_RE.test(code) || !/^\d{4}-\d{2}-\d{2}$/.test(doj) || !name || !(basic > 0) || ['0', '1'].indexOf(String(p.epf)) === -1) return gamePayNo_('bad_input');
+  if (!GAME_PAY_CODE_RE.test(code) || !/^\d{4}-\d{2}-\d{2}$/.test(doj) || !gamePayRealDate_(doj) || !name || !(basic > 0) || ['0', '1'].indexOf(String(p.epf)) === -1) return gamePayNo_('bad_input');
+  if (GAME_PAY_PREFIX[entity] !== code.split('/')[0]) return gamePayNo_('campus_mismatch');
   let out;
   const lock = LockService.getScriptLock();
   try {
@@ -155,9 +162,13 @@ function gamePayAddHire_(caller, p, schools) {
       PAY_MEMO = null;
       const ss = payOpen_();
       const had = payMasterLatest_(ss)[code];
-      if (had) out = Math.round(Number(had.row['Full Basic'])) === basic ? gamePayOk_({ already: true }) : gamePayNo_('already_on_payroll');
+      if (had) {
+        // the same person only: a code that is on payroll for someone else (or another school) is never reported as done (guardian H2)
+        if (gamePayNameKey_(had.row['Name']) !== gamePayNameKey_(name) || payEntity_(had.row['Entity']) !== entity) out = gamePayNo_('code_taken');
+        else out = Math.round(Number(had.row['Full Basic'])) === basic ? gamePayOk_({ already: true }) : gamePayNo_('already_on_payroll');
+      } else if (payLocks_(ss, doj.slice(0, 7))[entity]) out = gamePayNo_('month_locked');   // the joining month's run is already locked for this school
       else {
-        payNewMasterRow_(ss, { code: code, name: name, entity: entity, designation: String(p.designation || ''), doj: doj, fullBasic: basic, epf: p.epf === '1', rrf: true,
+        payNewMasterRow_(ss, { code: code, name: gamePayCell_(name), entity: entity, designation: gamePayCell_(p.designation), doj: doj, fullBasic: basic, epf: p.epf === '1', rrf: true,
           tuition: Math.round(Number(p.tuition) || 0), remarks: 'Added from the game' }, caller);
         SpreadsheetApp.flush();
         out = gamePayOk_({ added: true });
@@ -167,7 +178,7 @@ function gamePayAddHire_(caller, p, schools) {
     const say = gamePaySay_(err);
     return gamePayNo_('refused', say && say.indexOf(String(basic)) === -1 ? say : '');
   }
-  if (out.data.added) { try { gamePayLog_(caller.email, 'hire added', doj.slice(0, 7), code); } catch (err) { /* the row is written; the log never undoes it */ } }
+  if (out.data.added) { try { gamePayLog_(caller.email, 'hire added', doj.slice(0, 7), entity); } catch (err) { /* the row is written; the log never undoes it */ } }
   return out;
 }
 

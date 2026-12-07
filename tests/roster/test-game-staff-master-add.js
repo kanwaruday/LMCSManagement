@@ -78,6 +78,19 @@ EMP.EmpSalary.rows.pop();
 assert.deepStrictEqual(post({}, P).data, { ok: true, already: true });
 assert.strictEqual(EMP.EmpSalary.rows.length, 5);
 
+// guardian: an existing code is "already" only for the SAME person; another name on that code is refused and nothing is filled in
+const rowsBefore = [EMP.EmpMaster.rows.length, EMP.EmpSalary.rows.length];
+assert.deepStrictEqual(post({}, { ...P, code: 'KEL/20/01/001', name: 'Different Person' }).data, { ok: false, code: 'code_taken' });
+assert.deepStrictEqual([EMP.EmpMaster.rows.length, EMP.EmpSalary.rows.length], rowsBefore);
+assert.deepStrictEqual(post({}, { ...P, code: 'KEL/20/01/001', name: ' staff   ALPHA ' }).data, { ok: true, already: true }, 'same person, spacing and case aside');
+// guardian: a formula in the name or post is stored as text, never as a live formula; an impossible date is refused
+const r2 = post({}, { ...P, code: 'KEL/26/12/020', name: '=IMAGE("http://x.invalid")', designation: '@cmd' });
+assert.deepStrictEqual(r2.data, { ok: true, added: true });
+const added = EMP.EmpMaster.rows[EMP.EmpMaster.rows.length - 1];
+assert.ok(added.every((c) => typeof c !== 'string' || !/^[=+\-@]/.test(c)), 'no cell starts a formula: ' + JSON.stringify(added));
+assert.ok(EMP.EmpSalary.rows[EMP.EmpSalary.rows.length - 1].every((c) => typeof c !== 'string' || !/^[=+\-@]/.test(c)));
+assert.strictEqual(post({}, { ...P, code: 'KEL/26/12/021', doj: '2026-02-31' }).data.code, 'bad_input');
+
 // a failure is a code only: no row text, no figure
 failOpen = true;
 r = post({}, { ...P, code: 'KEL/26/12/002' });

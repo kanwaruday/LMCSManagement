@@ -18,10 +18,12 @@ const g = {
   LockService: { getScriptLock: () => ({ waitLock: () => calls.push(['lock']), releaseLock: () => calls.push(['release']) }) },
   payOpen_: () => SS,
   payMasterLatest_: () => Object.assign({}, master),
+  payLocks_: (ss, month) => (g.__locked || {})[month] || {},
+  payEntity_: (v) => String(v || '').replace(/\s+/g, '').toUpperCase(),
   payNewMasterRow_: (ss, d, caller) => {
     if (boom) throw new Error(boom);
     calls.push(['payNewMasterRow_', JSON.parse(JSON.stringify(d)), caller.email]);
-    master[d.code] = { row: { 'Employee Code': d.code, 'Full Basic': d.fullBasic } };
+    master[d.code] = { row: { 'Employee Code': d.code, 'Name': d.name, 'Entity': d.entity, 'Full Basic': d.fullBasic } };
   },
 };
 vm.createContext(g);
@@ -55,7 +57,7 @@ const i = calls.findIndex((c) => c[0] === 'payNewMasterRow_');
 assert.deepStrictEqual([calls[i - 1][0], calls[i + 1][0]], ['lock', 'release'], 'written inside the script lock');
 assert.strictEqual(g.PAY_MEMO, null, 'reads fresh');
 const log = JSON.parse(JSON.stringify(tabs['Game Actions'].rows));
-assert.deepStrictEqual(log[1].slice(1), ['owner@x.test', 'hire added', '2026-12', 'KEL/26/12/001']);
+assert.deepStrictEqual(log[1].slice(1), ['owner@x.test', 'hire added', '2026-12', 'LMS2']);
 noFigure(log);
 
 // idempotent repeat: same Basic = already, nothing written again, nothing logged again
@@ -68,6 +70,21 @@ r = call({}, { ...P, fullBasic: '9999' });
 assert.deepStrictEqual(r, { success: true, data: { ok: false, code: 'already_on_payroll' } });
 assert.strictEqual(writes().length, 1);
 noFigure(r);
+
+// guardian: a code that is on payroll for someone else (a different name, or another school) is NOT reported as done
+r = call({}, { ...P, name: 'Someone Else' });
+assert.deepStrictEqual(r, { success: true, data: { ok: false, code: 'code_taken' } }); assert.strictEqual(writes().length, 1);
+// guardian: a formula in the name or post is stored as text (a quote in front), never as a live formula
+r = call({}, { ...P, code: 'KEL/26/12/010', name: '=HYPERLINK("http://x.invalid")', designation: '+SUM(A:A)' });
+assert.deepStrictEqual(r.data, { ok: true, added: true });
+assert.deepStrictEqual([writes()[1][1].name, writes()[1][1].designation], ['\'=HYPERLINK("http://x.invalid")', '\'+SUM(A:A)']);
+// guardian: the code's prefix must be the school's; an impossible date is refused; a locked joining month is refused
+assert.deepStrictEqual(call({ campuses: ['LMS1'] }, { ...P, campus: 'LMS1' }).data, { ok: false, code: 'campus_mismatch' });
+assert.strictEqual(call({}, { ...P, code: 'KEL/26/12/011', doj: '2026-02-31' }).data.code, 'bad_input');
+g.__locked = { '2026-12': { LMS2: true } };
+assert.deepStrictEqual(call({}, { ...P, code: 'KEL/26/12/012' }).data, { ok: false, code: 'month_locked' });
+g.__locked = {};
+const before = writes().length; assert.strictEqual(call({}, { ...P, code: 'KEL/26/12/012' }).data.added, true); assert.strictEqual(writes().length, before + 1);
 
 // a thrown error: plain words when safe, never the Basic
 boom = 'Unknown school: LMS2';

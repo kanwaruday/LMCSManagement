@@ -96,6 +96,10 @@ function gameStaffMaster_(b) {
 // school's (STAFF_SCHOOL_PREFIX). Idempotent: a code already on EmpMaster = already (a missing EmpSalary row is still filled, so a half-done retry
 // finishes). Replies are codes only, never row text.
 function gsmNo_(code) { return { success: true, data: { ok: false, code: code } }; }
+/** text written to a sheet cell: a leading = + - @ would be read as a formula, so it gets a quote in front (guardian H1) */
+function gsmCell_(v) { const t = String(v == null ? '' : v).trim(); return /^[=+\-@\t\r]/.test(t) ? "'" + t : t; }
+function gsmRealDate_(doj) { const m = String(doj).match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) return false; const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]; }
+function gsmNameKey_(v) { return String(v || '').replace(/^'/, '').trim().replace(/\s+/g, ' ').toLowerCase(); }
 function gameStaffMasterAdd_(b) {
   if (!b || !afvKeyOk_(b.key)) return { success: false, error: 'not_authorized' };
   if (b.role !== 'owner') return gsmNo_('not_authorized');
@@ -105,7 +109,7 @@ function gameStaffMasterAdd_(b) {
   if (schools.indexOf(campus) === -1) return gsmNo_('not_found');
   const code = String(p.code || '').trim(), name = String(p.name || '').trim().slice(0, 120), designation = String(p.designation || '').trim().slice(0, 120);
   const doj = String(p.doj || ''), m = code.match(HIR_EMPCODE_RE_);
-  if (!m || !name || !/^\d{4}-\d{2}-\d{2}$/.test(doj) || isNaN(new Date(doj).getTime()) || !STAFF_SCHOOL_PREFIX[campus]) return gsmNo_('bad_input');
+  if (!m || !name || !/^\d{4}-\d{2}-\d{2}$/.test(doj) || !gsmRealDate_(doj) || !STAFF_SCHOOL_PREFIX[campus]) return gsmNo_('bad_input');
   if (STAFF_SCHOOL_PREFIX[campus] !== m[1]) return gsmNo_('campus_mismatch');
   const lock = LockService.getScriptLock();
   let already;
@@ -114,10 +118,15 @@ function gameStaffMasterAdd_(b) {
     try {
       const ss = openEmpWorkbook_();
       already = empMasterHasCode_(code);
+      if (already) {
+        // the same person only: a code that is on the Employee Master for someone else is never reported as done (guardian H2)
+        const have = readRowByCode_(ss, 'EmpMaster', code) || {};
+        if (gsmNameKey_(have.Name) !== gsmNameKey_(name)) return gsmNo_('code_taken');
+      }
       if (!already) {
         const master = ss.getSheetByName('EmpMaster');
         const header = master.getRange(1, 1, 1, master.getLastColumn()).getValues()[0];
-        master.appendRow(buildRow_(header, { DateOfJoining: new Date(doj), SchoolCode: campus, EmployeeCode: code, Name: name, Role: designation, ReportsTo: '', Status: 'Active' }));
+        master.appendRow(buildRow_(header, { DateOfJoining: new Date(doj), SchoolCode: campus, EmployeeCode: code, Name: gsmCell_(name), Role: gsmCell_(designation), ReportsTo: '', Status: 'Active' }));
       }
       const sal = ss.getSheetByName('EmpSalary');
       const rows = sal.getDataRange().getValues();
@@ -133,7 +142,7 @@ function gameStaffMasterAdd_(b) {
       }
       if (!has) {
         const department = Object.keys(deptCount).sort(function (x, y) { return deptCount[y] - deptCount[x]; })[0] || '';
-        sal.appendRow(buildRow_(h, { EmployeeCode: code, Name: name, Designation: designation, Department: department }));
+        sal.appendRow(buildRow_(h, { EmployeeCode: code, Name: gsmCell_(name), Designation: gsmCell_(designation), Department: department }));
       }
       SpreadsheetApp.flush();
     } finally { lock.releaseLock(); }
