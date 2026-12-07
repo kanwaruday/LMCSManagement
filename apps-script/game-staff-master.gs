@@ -88,3 +88,58 @@ function gameStaffMaster_(b) {
     return { success: false, error: 'read_failed' };
   }
 }
+
+// gameStaffMasterAdd (N3, 7 Dec, hires to payroll): a person hired in the game (hiring_finalize gave them PREFIX/YY/MM/NNN) goes onto the Employee
+// Master by ONE Owner tap, before Payroll (game-pay.gs gamePayAddHire): the EmpMaster row WITH THE GAME'S CODE (never a new one, so no
+// buildEmployeeCode_) and an EmpSalary row (Designation; Department = the one most people with that designation have, as joinHire_ does). No pay
+// figures here. Same ROSTER_GAME_KEY gate as af-video.gs, Owner only, a school the proxy says this Owner reaches, and the code's prefix must be that
+// school's (STAFF_SCHOOL_PREFIX). Idempotent: a code already on EmpMaster = already (a missing EmpSalary row is still filled, so a half-done retry
+// finishes). Replies are codes only, never row text.
+function gsmNo_(code) { return { success: true, data: { ok: false, code: code } }; }
+function gameStaffMasterAdd_(b) {
+  if (!b || !afvKeyOk_(b.key)) return { success: false, error: 'not_authorized' };
+  if (b.role !== 'owner') return gsmNo_('not_authorized');
+  const p = b.params && typeof b.params === 'object' ? b.params : {};
+  const campus = String(p.campus || '').trim().toUpperCase();
+  const schools = Array.isArray(b.campuses) ? b.campuses.map(function (c) { return String(c).toUpperCase(); }) : [];
+  if (schools.indexOf(campus) === -1) return gsmNo_('not_found');
+  const code = String(p.code || '').trim(), name = String(p.name || '').trim().slice(0, 120), designation = String(p.designation || '').trim().slice(0, 120);
+  const doj = String(p.doj || ''), m = code.match(HIR_EMPCODE_RE_);
+  if (!m || !name || !/^\d{4}-\d{2}-\d{2}$/.test(doj) || isNaN(new Date(doj).getTime()) || !STAFF_SCHOOL_PREFIX[campus]) return gsmNo_('bad_input');
+  if (STAFF_SCHOOL_PREFIX[campus] !== m[1]) return gsmNo_('campus_mismatch');
+  const lock = LockService.getScriptLock();
+  let already;
+  try {
+    lock.waitLock(20000);
+    try {
+      const ss = openEmpWorkbook_();
+      already = empMasterHasCode_(code);
+      if (!already) {
+        const master = ss.getSheetByName('EmpMaster');
+        const header = master.getRange(1, 1, 1, master.getLastColumn()).getValues()[0];
+        master.appendRow(buildRow_(header, { DateOfJoining: new Date(doj), SchoolCode: campus, EmployeeCode: code, Name: name, Role: designation, ReportsTo: '', Status: 'Active' }));
+      }
+      const sal = ss.getSheetByName('EmpSalary');
+      const rows = sal.getDataRange().getValues();
+      const h = rows[0], iCode = h.indexOf('EmployeeCode'), iDes = h.indexOf('Designation'), iDep = h.indexOf('Department');
+      let has = false;
+      const deptCount = {};
+      for (let i = 1; i < rows.length; i++) {
+        if (String(rows[i][iCode] || '').trim().toUpperCase() === code) has = true;
+        if (iDep >= 0 && designation && String(rows[i][iDes] || '').trim().toLowerCase() === designation.toLowerCase()) {
+          const dep = String(rows[i][iDep] || '').trim();
+          if (dep) deptCount[dep] = (deptCount[dep] || 0) + 1;
+        }
+      }
+      if (!has) {
+        const department = Object.keys(deptCount).sort(function (x, y) { return deptCount[y] - deptCount[x]; })[0] || '';
+        sal.appendRow(buildRow_(h, { EmployeeCode: code, Name: name, Designation: designation, Department: department }));
+      }
+      SpreadsheetApp.flush();
+    } finally { lock.releaseLock(); }
+    bustStaffListCache_();
+  } catch (err) {
+    return gsmNo_('write_failed');
+  }
+  return { success: true, data: already ? { ok: true, already: true } : { ok: true, added: true } };
+}

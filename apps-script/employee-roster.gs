@@ -282,6 +282,7 @@ function doPost(e) {
     if (body.action === 'gameStaffLogins') return staffJsonOut_(gameStaffLogins_(body)); // staff-logins.gs: lms-game's teacher-rollout, ROSTER_GAME_KEY
     if (body.action === 'gameStaffAliases') return staffJsonOut_(gameStaffAliases_(body)); // staff-alias.gs: employee code as an email alias, dry by default, counts only, ROSTER_GAME_KEY
     if (body.action === 'gameStaffMaster') return staffJsonOut_(gameStaffMaster_(body)); // game-staff-master.gs: lms-game's staff-master / staff-links --roster, ROSTER_GAME_KEY (read-only, allow-listed columns)
+    if (body.action === 'gameStaffMasterAdd') return staffJsonOut_(gameStaffMasterAdd_(body)); // game-staff-master.gs: a game hire onto EmpMaster + EmpSalary with the game's code, Owner, ROSTER_GAME_KEY
     if (body.action === 'uploaddocument') return staffJsonOut_(sdocUpload_(body));
     if (body.action === 'transportupload') return staffJsonOut_(tupUpload_(body)); // transport-uploads.gs
     if (body.action === 'driverfilllist') return staffJsonOut_(driverFillList_(body)); // driver-fill-confirm.gs: the Fee Clerk's check

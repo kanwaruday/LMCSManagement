@@ -11,7 +11,7 @@
 // No figures are logged; refusals come back as plain words unless they could carry data.
 // ═══════════════════════════════════════════════════════════════════
 
-const GAME_PAY_ACTIONS = ['gamePayRecordOffer', 'gamePayMonth', 'gamePayInput', 'gamePayAdjust', 'gamePayStep'];
+const GAME_PAY_ACTIONS = ['gamePayRecordOffer', 'gamePayMonth', 'gamePayInput', 'gamePayAdjust', 'gamePayStep', 'gamePayAddHire'];
 // S5b (N3, 26 Nov): the month's inputs, each an Owner-only POST that writes ONE thing the old page's own writer writes, and nothing else:
 //   gamePayInput (one person: paid days, CL days encashed, hold, release of an earlier hold, skip a loan recovery with its reason),
 //   gamePayAdjust (add or delete one adjustment line), gamePayStep (tick or untick one of the five steps for one school).
@@ -137,6 +137,40 @@ function gamePayStep_(caller, p, schools) {
   gamePayLog_(caller.email, p.done === '1' ? 'step ticked: ' + p.step : 'step unticked: ' + p.step, p.month, entity);
 }
 
+// N3 (7 Dec, hires to payroll): gamePayAddHire, a person hired in the game goes onto the Salary Master by ONE Owner tap, after the Roster step
+// (game-staff-master.gs gameStaffMasterAdd) and after the Owner Confirmed the Basic. payNewMasterRow_ writes the row, the same writer 'Joined'
+// uses. Idempotent: the code already there with the same Full Basic = already; with a different Basic = refused (the Owner fixes it on payroll).
+// Logged in 'Game Actions' (who, joining month, code), never a figure; a refusal never carries the Basic.
+const GAME_PAY_CODE_RE = /^[A-Z]{3}\/\d{2}\/\d{2}\/\d{3,}$/;
+function gamePayAddHire_(caller, p, schools) {
+  const entity = String(p.campus || '').toUpperCase();
+  if (schools.indexOf(entity) === -1) return gamePayNo_('not_found'); // only a school the proxy says this Owner reaches
+  const code = String(p.code || '').trim(), doj = String(p.doj || ''), name = String(p.name || '').trim(), basic = Math.round(Number(p.fullBasic));
+  if (!GAME_PAY_CODE_RE.test(code) || !/^\d{4}-\d{2}-\d{2}$/.test(doj) || !name || !(basic > 0) || ['0', '1'].indexOf(String(p.epf)) === -1) return gamePayNo_('bad_input');
+  let out;
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(20000);
+    try {
+      PAY_MEMO = null;
+      const ss = payOpen_();
+      const had = payMasterLatest_(ss)[code];
+      if (had) out = Math.round(Number(had.row['Full Basic'])) === basic ? gamePayOk_({ already: true }) : gamePayNo_('already_on_payroll');
+      else {
+        payNewMasterRow_(ss, { code: code, name: name, entity: entity, designation: String(p.designation || ''), doj: doj, fullBasic: basic, epf: p.epf === '1', rrf: true,
+          tuition: Math.round(Number(p.tuition) || 0), remarks: 'Added from the game' }, caller);
+        SpreadsheetApp.flush();
+        out = gamePayOk_({ added: true });
+      }
+    } finally { lock.releaseLock(); }
+  } catch (err) {
+    const say = gamePaySay_(err);
+    return gamePayNo_('refused', say && say.indexOf(String(basic)) === -1 ? say : '');
+  }
+  if (out.data.added) { try { gamePayLog_(caller.email, 'hire added', doj.slice(0, 7), code); } catch (err) { /* the row is written; the log never undoes it */ } }
+  return out;
+}
+
 function gamePayDispatch_(body) {
   if (!gamePayKeyOk_(body)) return { success: false, error: 'not_authorized' };
   // S5e (B7, 26 Nov): game-pay-out.gs (outputs, final settlements, increments) answers every gamePayOut* action itself, in this file's envelope.
@@ -162,6 +196,7 @@ function gamePayDispatch_(body) {
     try { return gamePayOk_(gamePayMonth_(caller, String(p.month || ''), schools)); }
     catch (err) { return gamePayNo_('refused', gamePaySay_(err)); }
   }
+  if (String(body.action) === 'gamePayAddHire') return gamePayAddHire_(caller, p, schools);
   if (String(body.action) === 'gamePayRecordOffer') {
     const entity = String(p.campus || '').toUpperCase();
     if (schools.indexOf(entity) === -1) return gamePayNo_('not_found'); // only a school the proxy says this Owner reaches
