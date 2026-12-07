@@ -143,6 +143,7 @@ function gamePayStep_(caller, p, schools) {
 // Logged in 'Game Actions' (who, joining month, code), never a figure; a refusal never carries the Basic.
 const GAME_PAY_CODE_RE = /^[A-Z]{3}\/\d{2}\/\d{2}\/\d{3,}$/;
 // the school each employee-code prefix belongs to (the Roster's STAFF_SCHOOL_PREFIX, which lives in another project): a code from another school is refused (guardian M2)
+// pinned equal to the Roster's STAFF_SCHOOL_PREFIX by tests/payroll/test-game-pay-prefix-pinned.js
 const GAME_PAY_PREFIX = { LMS1: 'KUL', LMS2: 'KEL', LMS3: 'DUN', LMS4: 'NCM', LMS5: 'SAY', LMS6: 'JOG', HES: 'HES' };
 /** text written to a sheet cell: a leading = + - @ would be read as a formula, so it gets a quote in front (guardian H1) */
 function gamePayCell_(v) { const t = String(v == null ? '' : v).trim(); return /^[=+\-@\t\r]/.test(t) ? "'" + t : t; }
