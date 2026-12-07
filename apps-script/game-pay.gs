@@ -161,11 +161,13 @@ function gamePayAddHire_(caller, p, schools) {
     try {
       PAY_MEMO = null;
       const ss = payOpen_();
-      const had = payMasterLatest_(ss)[code];
+      const all = payMasterLatest_(ss), had = all[code];
       if (had) {
         // the same person only: a code that is on payroll for someone else (or another school) is never reported as done (guardian H2)
         if (gamePayNameKey_(had.row['Name']) !== gamePayNameKey_(name) || payEntity_(had.row['Entity']) !== entity) out = gamePayNo_('code_taken');
         else out = Math.round(Number(had.row['Full Basic'])) === basic ? gamePayOk_({ already: true }) : gamePayNo_('already_on_payroll');
+      } else if (Object.keys(all).some(function (c) { const r = all[c].row; return c !== code && !/^left/i.test(String(r['Status (Active/Left)'] || 'Active')) && gamePayNameKey_(r['Name']) === gamePayNameKey_(name); })) {
+        out = gamePayNo_('maybe_duplicate');   // payroll runbook G11: someone with this name is already on the paying register under another code; the Owner checks, then adds by hand
       } else if (payLocks_(ss, doj.slice(0, 7))[entity]) out = gamePayNo_('month_locked');   // the joining month's run is already locked for this school
       else {
         payNewMasterRow_(ss, { code: code, name: gamePayCell_(name), entity: entity, designation: gamePayCell_(p.designation), doj: doj, fullBasic: basic, epf: p.epf === '1', rrf: true,

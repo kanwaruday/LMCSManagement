@@ -80,20 +80,27 @@ assert.deepStrictEqual(r.data, { ok: true, added: true });
 assert.deepStrictEqual([writes()[1][1].name, writes()[1][1].designation], ['\'=HYPERLINK("http://x.invalid")', '\'+SUM(A:A)']);
 // guardian: the code's prefix must be the school's; an impossible date is refused; a locked joining month is refused
 assert.deepStrictEqual(call({ campuses: ['LMS1'] }, { ...P, campus: 'LMS1' }).data, { ok: false, code: 'campus_mismatch' });
-assert.strictEqual(call({}, { ...P, code: 'KEL/26/12/011', doj: '2026-02-31' }).data.code, 'bad_input');
+assert.strictEqual(call({}, { ...P, code: 'KEL/26/12/011', name: 'Bad Date', doj: '2026-02-31' }).data.code, 'bad_input');
 g.__locked = { '2026-12': { LMS2: true } };
-assert.deepStrictEqual(call({}, { ...P, code: 'KEL/26/12/012' }).data, { ok: false, code: 'month_locked' });
+assert.deepStrictEqual(call({}, { ...P, code: 'KEL/26/12/012', name: 'Locked Test' }).data, { ok: false, code: 'month_locked' });
 g.__locked = {};
-const before = writes().length; assert.strictEqual(call({}, { ...P, code: 'KEL/26/12/012' }).data.added, true); assert.strictEqual(writes().length, before + 1);
+const before = writes().length; assert.strictEqual(call({}, { ...P, code: 'KEL/26/12/012', name: 'Locked Test' }).data.added, true); assert.strictEqual(writes().length, before + 1);
+
+// runbook G11: a different code for a name already ACTIVE on payroll is a likely duplicate: refused, nothing written (a Left person does not block)
+master['KEL/20/01/050'] = { row: { 'Employee Code': 'KEL/20/01/050', 'Name': 'Twin Name', 'Entity': 'LMS2', 'Status (Active/Left)': 'Active', 'Full Basic': 1 } };
+master['KEL/19/01/051'] = { row: { 'Employee Code': 'KEL/19/01/051', 'Name': 'Old Name', 'Entity': 'LMS2', 'Status (Active/Left)': 'Left', 'Full Basic': 1 } };
+const w0 = writes().length;
+assert.deepStrictEqual(call({}, { ...P, code: 'KEL/26/12/030', name: 'twin  NAME' }).data, { ok: false, code: 'maybe_duplicate' }); assert.strictEqual(writes().length, w0);
+assert.strictEqual(call({}, { ...P, code: 'KEL/26/12/031', name: 'Old Name' }).data.added, true);
 
 // a thrown error: plain words when safe, never the Basic
 boom = 'Unknown school: LMS2';
-assert.deepStrictEqual(call({}, { ...P, code: 'KEL/26/12/002' }).data, { ok: false, code: 'refused', say: 'Unknown school: LMS2' });
+assert.deepStrictEqual(call({}, { ...P, code: 'KEL/26/12/002', name: 'Boom A' }).data, { ok: false, code: 'refused', say: 'Unknown school: LMS2' });
 boom = 'Full Basic ' + BASIC + ' is wrong';
-r = call({}, { ...P, code: 'KEL/26/12/003' });
+r = call({}, { ...P, code: 'KEL/26/12/003', name: 'Boom B' });
 assert.deepStrictEqual(r.data, { ok: false, code: 'refused' }); noFigure(r);
 boom = 'Basic 9999 off'; // 4 digits slip past gamePaySay_'s own 5-digit filter: the Basic check catches it
-r = call({}, { ...P, code: 'KEL/26/12/004', fullBasic: '9999' });
+r = call({}, { ...P, code: 'KEL/26/12/004', name: 'Boom C', fullBasic: '9999' });
 assert.deepStrictEqual(r.data, { ok: false, code: 'refused' }); noFigure(r);
 boom = null;
 assert.strictEqual(calls.filter((c) => c[0] === 'lock').length, calls.filter((c) => c[0] === 'release').length, 'the lock is always released');

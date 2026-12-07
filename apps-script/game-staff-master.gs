@@ -124,6 +124,11 @@ function gameStaffMasterAdd_(b) {
         if (gsmNameKey_(have.Name) !== gsmNameKey_(name)) return gsmNo_('code_taken');
       }
       if (!already) {
+        // payroll runbook G11: an ACTIVE person with this name already on the Employee Master under another code is a likely duplicate: the Owner checks first
+        const mrows = ss.getSheetByName('EmpMaster').getDataRange().getValues(), mh = mrows[0], iN = mh.indexOf('Name'), iS = mh.indexOf('Status');
+        for (let k = 1; k < mrows.length; k++) {
+          if (gsmNameKey_(mrows[k][iN]) === gsmNameKey_(name) && /^active/i.test(String(iS < 0 ? 'Active' : mrows[k][iS] || 'Active'))) return gsmNo_('maybe_duplicate');
+        }
         const master = ss.getSheetByName('EmpMaster');
         const header = master.getRange(1, 1, 1, master.getLastColumn()).getValues()[0];
         master.appendRow(buildRow_(header, { DateOfJoining: new Date(doj), SchoolCode: campus, EmployeeCode: code, Name: gsmCell_(name), Role: gsmCell_(designation), ReportsTo: '', Status: 'Active' }));

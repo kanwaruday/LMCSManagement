@@ -91,6 +91,12 @@ assert.ok(added.every((c) => typeof c !== 'string' || !/^[=+\-@]/.test(c)), 'no 
 assert.ok(EMP.EmpSalary.rows[EMP.EmpSalary.rows.length - 1].every((c) => typeof c !== 'string' || !/^[=+\-@]/.test(c)));
 assert.strictEqual(post({}, { ...P, code: 'KEL/26/12/021', doj: '2026-02-31' }).data.code, 'bad_input');
 
+// runbook G11: an ACTIVE person with this name under another code is a likely duplicate: refused, nothing written; an Inactive one does not block
+EMP.EmpMaster.rows.push(['', 'LMS2', 'KEL/20/01/060', 'Twin Name', 'PRT', '', 'Active'], ['', 'LMS2', 'KEL/19/01/061', 'Old Name', 'PRT', '', 'Inactive']);
+const nrows = EMP.EmpMaster.rows.length;
+assert.deepStrictEqual(post({}, { ...P, code: 'KEL/26/12/030', name: 'twin NAME' }).data, { ok: false, code: 'maybe_duplicate' }); assert.strictEqual(EMP.EmpMaster.rows.length, nrows);
+assert.strictEqual(post({}, { ...P, code: 'KEL/26/12/031', name: 'Old Name' }).data.added, true);
+
 // a failure is a code only: no row text, no figure
 failOpen = true;
 r = post({}, { ...P, code: 'KEL/26/12/002' });
