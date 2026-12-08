@@ -97,7 +97,8 @@
       "payroll-calc",
       "gratuity-liability",
       "game-pay",
-      "game-pay-out"
+      "game-pay-out",
+      "game-pay-leave"
     ]
   },
   "coordinator": {

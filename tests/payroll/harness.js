@@ -34,6 +34,7 @@ function makeSheet(values, name, counter) {
       setValues: (v) => { counter.write++; v.forEach((row, i) => { values[r - 1 + i] = values[r - 1 + i] || []; row.forEach((x, j) => { values[r - 1 + i][c - 1 + j] = x; }); }); return { setFontWeight() {} }; },
       setFontWeight() {},
     }),
+    appendRow: (r) => { counter.write++; values.push(r.slice()); },
     deleteRow: (i) => { counter.write++; values.splice(i - 1, 1); },
     setName: (n) => { name = n; return s; },
     setFrozenRows() {},
