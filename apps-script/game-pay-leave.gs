@@ -139,3 +139,15 @@ function gamePayLeaveRun_(body, caller, p, schools) {
     return gamePayOk_(out);
   } catch (err) { return gamePayNo_('refused', gamePaySay_(err)); }
 }
+
+/** Counts only, for Jarvis to run from the editor (no argument = last month): how many people are on the Salary Master in force per school, against GAME_PAY_LEAVE_MAX_ROWS.
+ *  Prints nothing personal; returns { month, perSchool: {LMS1: n, ...}, biggest, limit, fits }. Read-only. */
+function gamePayLeaveFit_(month) {
+  const now = new Date();
+  const m = month || new Date(now.getFullYear(), now.getMonth() - 1, 1).getFullYear() + '-' + String(new Date(now.getFullYear(), now.getMonth() - 1, 1).getMonth() + 1).padStart(2, '0');
+  const who = gamePayLeaveWho_(payOpen_(), payCheckMonth_(m));
+  const per = {};
+  Object.keys(who).forEach(function (c) { per[who[c]] = (per[who[c]] || 0) + 1; });
+  const biggest = Math.max.apply(null, Object.keys(per).map(function (k) { return per[k]; }).concat([0]));
+  return { month: m, perSchool: per, biggest: biggest, limit: GAME_PAY_LEAVE_MAX_ROWS, fits: biggest <= GAME_PAY_LEAVE_MAX_ROWS };
+}

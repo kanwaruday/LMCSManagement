@@ -85,3 +85,7 @@ no(preview(), 'refused');
 no(call('gamePayLeaveApply', { month: M, school: 'LMS1', upload: UP, parts: '1', file: 'x.xlsx', changed: '1', skipped: '0' }), 'refused');
 assert.strictEqual(JSON.stringify(leaveRows()), mid, 'a locked school is never written');
 console.log('game-pay-leave: all passed');
+// the counts-only fit check Jarvis runs: per-school headcount on the Salary Master, nothing personal
+const fit = JSON.parse(JSON.stringify(h.ctx.gamePayLeaveFit_(M)));
+assert.strictEqual(fit.fits, true); assert.strictEqual(fit.limit, 120); assert.strictEqual(fit.perSchool.LMS1, 2); assert.deepStrictEqual(Object.keys(fit).sort(), ['biggest', 'fits', 'limit', 'month', 'perSchool']);
+console.log('game-pay-leave fit check ok');
