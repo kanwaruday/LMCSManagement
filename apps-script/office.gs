@@ -80,12 +80,14 @@ function officeDispatch_(caller, action, data) {
   }
   // Day Book Phase A (chief-accountant #3): once a school's Day Book runs in the game, the office refuses the writes the game now owns, so the two
   // books can't drift. Pay requests, fund transfers, handovers and driver fills still write here and reach the game by absorb.
-  if (def.write && OFFICE_NATIVE_GUARDED.indexOf(String(action)) !== -1 && data.campus && officeIsNative_(data.campus)) throw officeCoded_('NATIVE_BOOK');
+  // g2b-2 C: checked inside the script lock, so a write that waited behind sync.native sees the switch it waited for
+  const native = def.write && OFFICE_NATIVE_GUARDED.indexOf(String(action)) !== -1 && data.campus;
   const ctx = { caller: caller, now: officeNow_(), viaSubstitute: viaSubstitute };
   if (!def.write) return Object.assign({ success: true }, def.run(ctx, data));
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
+    if (native && officeIsNative_(data.campus)) throw officeCoded_('NATIVE_BOOK');
     return Object.assign({ success: true }, def.run(ctx, data));
   } finally {
     lock.releaseLock();

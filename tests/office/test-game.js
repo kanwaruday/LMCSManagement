@@ -404,6 +404,17 @@ module.exports = function run(t) {
     assert.strictEqual(h.game('gameSyncConfig', {}, { role: 'fee_clerk' }).data.code, 'FORBIDDEN_ROLE');
   });
 
+  t.test('g2b-2 C: a Day Book write that waited for the lock while the school was switched on is refused (NATIVE_BOOK checked inside the lock)', () => {
+    const h = fresh();
+    const real = h.ctx.LockService;
+    // sync.native runs while this write waits: the switch lands between the arrival and the lock
+    h.ctx.LockService = { getScriptLock: () => ({ waitLock() { h.ctx.PropertiesService.getScriptProperties().setProperty('OFFICE_NATIVE_LMS1', 'on'); }, releaseLock() {} }) };
+    const r = h.game('gameDaybookAdd', { id: 'w1', entry_date: '2026-10-21', direction: 'IN', account: 'cash:LMS1', bucket: 'fee', category: 'fee_collection', amount_paise: '500', charged_to: 'LMS1' }, { campus: 'LMS1' });
+    h.ctx.LockService = real;
+    assert.strictEqual(r.data.code, 'NATIVE_BOOK');
+    assert.strictEqual(h.ctx.officeRows_(h.ctx.officeOpen_('LMS1', '2026-27'), 'DayBook').filter((x) => x.id === 'w1').length, 0, 'nothing written');
+  });
+
   t.test('Day Book Phase A: a switched school refuses the office\'s own Day Book writes (NATIVE_BOOK); sync.import and other schools still write', () => {
     const h = fresh();
     const O = { role: 'owner', email: 'daybook-export@game.invalid' };
