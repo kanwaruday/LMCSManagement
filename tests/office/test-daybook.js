@@ -38,6 +38,20 @@ module.exports = function run(t) {
     assert.equal(h.call('daybook.list', { campus: 'LMS1', from: '2026-10-20' }, 'clerk-token').entries.length, 0);
   });
 
+  t.test('rule 7: one entry over the cap is TOO_BIG (default ₹10 lakh cash, ₹1 crore bank); its own money_max_paise wins; a bad setting falls back', () => {
+    const h = fresh();
+    assert.equal(add(h, { amount_paise: 100000001 }).error, 'TOO_BIG');
+    assert.ok(!add(h, { amount_paise: 100000000 }).error, 'exactly the cap is fine');
+    assert.equal(h.call('daybook.add', e({ account: 'bank:LMS1', mode: 'bank', bucket: '', amount_paise: 1000000001 }), 'owner-token').error, 'TOO_BIG');
+    const cfg = h.ctx.officeConfigBook_();
+    h.ctx.officeWriteRow_(cfg, 'Settings', { key: 'money_max_paise', value: JSON.stringify({ LMS1: { cash: 500000, bank: 2000000 }, LMS2: { cash: 1 } }) });
+    assert.equal(add(h, { amount_paise: 500001 }).error, 'TOO_BIG');
+    assert.ok(!add(h, { amount_paise: 500000 }).error);
+    h.ctx.officeWriteRow_(cfg, 'Settings', { key: 'money_max_paise', value: '{not json' });
+    assert.ok(!add(h, { amount_paise: 500001 }).error, 'bad setting: default cap again');
+    assert.equal(h.call('daybook.list', { campus: 'LMS1', from: '2026-10-20' }, 'clerk-token').entries.filter((x) => x.amount_paise > 100000000).length, 0);
+  });
+
   t.test('1000 entries of 10 paise sum exactly 10000', () => {
     const h = fresh({ seed: false });
     for (let i = 0; i < 1000; i++) assert.equal(add(h, { id: 'm' + i, amount_paise: 10 }).success, true);

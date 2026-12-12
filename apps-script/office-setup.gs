@@ -35,8 +35,34 @@ function officeSetup() {
     officeOpen_(campus, fy); // creates every tab with its header
     done.push(key);
   });
+  // Money tabs: only the account that runs the office app may type in them (the app appends; a fix is a reversal row, never an edit)
+  Object.keys(props.getProperties()).filter(function (k) { return /^OFFICE_SS_/.test(k); }).forEach(function (k) {
+    if (officeProtectMoneyTabs_(SpreadsheetApp.openById(props.getProperty(k)))) done.push('protected ' + k.slice(10));
+  });
   officeInstallTriggers();
   const msg = done.length ? 'Set up: ' + done.join(', ') : 'Already set up; nothing changed.';
   Logger.log(msg);
   return msg;
+}
+
+// Rule 3 (Uday, 12 Dec 2026): money rows are never edited or deleted by hand. Each money tab gets a sheet protection whose only
+// editor is the running account (the web app runs as it, so its appends still work). Safe to re-run: it keeps the one protection
+// and drops any editor added since. Returns how many tabs it changed (0 = already protected).
+var OFFICE_MONEY_TABS = ['DayBook', 'CashCounts', 'Closes', 'Reopens'];
+var OFFICE_MONEY_PROTECTION = 'LMCS money: the office app writes here; fix a mistake with a reversal, never an edit';
+function officeProtectMoneyTabs_(ss) {
+  const me = Session.getEffectiveUser();
+  let changed = 0;
+  OFFICE_MONEY_TABS.forEach(function (tab) {
+    const sh = ss.getSheetByName(tab);
+    if (!sh) return;
+    let p = sh.getProtections(SpreadsheetApp.ProtectionType.SHEET).filter(function (x) { return x.getDescription() === OFFICE_MONEY_PROTECTION; })[0];
+    let did = false;
+    if (!p) { p = sh.protect().setDescription(OFFICE_MONEY_PROTECTION); p.addEditor(me); did = true; }
+    const others = p.getEditors().filter(function (u) { return u.getEmail() !== me.getEmail(); });
+    if (others.length) { p.removeEditors(others); did = true; }
+    if (p.canDomainEdit()) { p.setDomainEdit(false); did = true; }
+    if (did) changed++;
+  });
+  return changed;
 }

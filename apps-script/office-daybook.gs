@@ -93,6 +93,7 @@ function officeDaybookAdd_(ctx, data) {
   if (acct.kind === 'bank' ? ['bank', 'upi'].indexOf(mode) === -1 : !officeBlank_(data.mode) && data.mode !== acct.kind) throw new Error('BAD_MODE');
   if (mode === 'cash' && OFFICE_BUCKETS.indexOf(data.bucket) === -1) throw new Error('BUCKET_REQUIRED');
   if (mode !== 'cash' && data.bucket) throw new Error('BUCKET_NOT_ALLOWED');
+  if (data.amount_paise > officeMaxEntry_(data.campus, mode)) throw officeCoded_('TOO_BIG'); // rule 7: the school's cap
 
   const chargedTo = officeBlank_(data.charged_to) ? data.campus : data.charged_to;
   if (chargedTo !== 'CHAIRMAN' && OFFICE_CAMPUSES.indexOf(chargedTo) === -1) throw new Error('BAD_CHARGED_TO');

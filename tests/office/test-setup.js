@@ -39,4 +39,21 @@ module.exports = function run(t) {
     assert.deepEqual({ sheets: made.sheets.length, folders: made.folders.length, props: JSON.stringify(h.props) }, before);
     assert.equal(h.triggers.length, 1);
   });
+
+  t.test('rule 3: setup protects DayBook / CashCounts / Closes / Reopens: only the running account edits, no domain edit; a re-run keeps one protection and drops a new editor', () => {
+    const { h } = fresh();
+    h.ctx.officeSetup();
+    const ss = h.books[h.props['OFFICE_SS_LMS1_2026-27']];
+    for (const tab of ['DayBook', 'CashCounts', 'Closes', 'Reopens']) {
+      const ps = ss.getSheetByName(tab).getProtections();
+      assert.equal(ps.length, 1, tab);
+      assert.deepEqual(ps[0]._p.editors, ['owner-fake@example.org'], tab);
+      assert.equal(ps[0]._p.domain, false, tab);
+    }
+    assert.equal(ss.getSheetByName('Files').getProtections().length, 0, 'other tabs are left alone');
+    ss.getSheetByName('DayBook').getProtections()[0]._p.editors.push('someone@example.org');
+    h.ctx.officeSetup();
+    const again = ss.getSheetByName('DayBook').getProtections();
+    assert.equal(again.length, 1); assert.deepEqual(again[0]._p.editors, ['owner-fake@example.org']);
+  });
 };

@@ -35,6 +35,18 @@ function sheetsLike(sheet) {
   sheet.clear = () => { sheet.values.length = 0; };
   sheet.getMaxColumns = () => sheet.maxCols;
   sheet.insertColumnsAfter = (pos, n) => { sheet.insertCalls++; sheet.maxCols += n; };
+  // Fake sheet protection: description, editors (emails), domain edit. Starts with a stray editor so tests see it dropped.
+  sheet.protections = [];
+  sheet.getProtections = () => sheet.protections;
+  sheet.protect = () => {
+    const p = { desc: '', editors: ['stray@example.org'], domain: true };
+    const api = { _p: p, setDescription: (d) => { p.desc = d; return api; }, getDescription: () => p.desc,
+      addEditor: (u) => { const e = u.getEmail ? u.getEmail() : u; if (!p.editors.includes(e)) p.editors.push(e); return api; },
+      getEditors: () => p.editors.map((e) => ({ getEmail: () => e })),
+      removeEditors: (us) => { const out = us.map((u) => u.getEmail()); p.editors = p.editors.filter((e) => !out.includes(e)); return api; },
+      canDomainEdit: () => p.domain, setDomainEdit: (v) => { p.domain = v; return api; } };
+    sheet.protections.push(api); return api;
+  };
   sheet.getRange = (...a) => {
     if (a[1] + (a[3] || 1) - 1 > sheet.maxCols) throw new Error('The coordinates of the range are outside the dimensions of the sheet.');
     const r = getRange(...a); let fmt = null; const setValues = r.setValues;
@@ -106,6 +118,7 @@ function boot(fixture, opts) {
     SpreadsheetApp: {
       openById: (id) => { counter.open++; if (!books[id]) throw new Error('No fake workbook for ' + id); return books[id]; },
       flush() {},
+      ProtectionType: { SHEET: 'SHEET', RANGE: 'RANGE' },
     },
     CacheService: { getScriptCache: () => ({ get: (k) => (store.has(k) ? store.get(k) : null), put: (k, v) => store.set(k, v), remove: (k) => store.delete(k) }) },
     LockService: { getScriptLock: () => ({ waitLock() { locks.acquired++; }, releaseLock() { locks.released++; } }) },
