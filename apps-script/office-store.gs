@@ -66,6 +66,7 @@ function officeOpen_(campus, fy) {
     officeWidenGrid_(sh, OFFICE_TABLES[tab].length); // a new sheet has 26 columns (P7)
     sh.getRange(1, 1, 1, OFFICE_TABLES[tab].length).setNumberFormat('@').setValues([OFFICE_TABLES[tab]]);
     sh.setFrozenRows(1);
+    if (OFFICE_MONEY_TABS.indexOf(tab) !== -1) officeProtectMoneyTabs_(ss); // a money tab added to a live book is locked the moment it exists
   });
   if (OFFICE_MEMO) OFFICE_MEMO.books[key] = ss; // memoised only once the headers check out
   return ss;

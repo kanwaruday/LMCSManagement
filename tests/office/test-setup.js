@@ -56,4 +56,18 @@ module.exports = function run(t) {
     const again = ss.getSheetByName('DayBook').getProtections();
     assert.equal(again.length, 1); assert.deepEqual(again[0]._p.editors, ['owner-fake@example.org']);
   });
+
+  t.test('G2 low: a new year book made by setup is protected in the same run; a money tab added later to a live book is protected when it is created', () => {
+    const { h } = fresh();
+    h.ctx.officeSetup();
+    h.setNow(new Date('2027-04-02T06:00:00Z'));
+    h.ctx.officeSetup();
+    const next = h.books[h.props['OFFICE_SS_LMS1_2027-28']];
+    for (const tab of ['DayBook', 'CashCounts', 'Closes', 'Reopens']) assert.deepEqual(next.getSheetByName(tab).getProtections()[0]._p.editors, ['owner-fake@example.org'], tab);
+    const ss = h.books[h.props['OFFICE_SS_LMS2_2027-28']];
+    delete ss.tabs.CashCounts; // a tab that didn't exist yet in a live book
+    h.ctx.officeOpen_('LMS2', '2027-28');
+    const cc = ss.getSheetByName('CashCounts').getProtections();
+    assert.equal(cc.length, 1); assert.deepEqual(cc[0]._p.editors, ['owner-fake@example.org']);
+  });
 };
