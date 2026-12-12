@@ -49,6 +49,8 @@ module.exports = function run(t) {
     assert.ok(!add(h, { amount_paise: 500000 }).error);
     h.ctx.officeWriteRow_(cfg, 'Settings', { key: 'money_max_paise', value: '{not json' });
     assert.ok(!add(h, { amount_paise: 500001 }).error, 'bad setting: default cap again');
+    h.ctx.officeWriteRow_(cfg, 'Settings', { key: 'money_max_paise', value: JSON.stringify({ LMS1: { cash: 99999999999 } }) });
+    assert.equal(h.ctx.officeMaxEntry_('LMS1', 'cash'), 1000000000, 'a huge setting stops at ₹1 crore cash');
     assert.equal(h.call('daybook.list', { campus: 'LMS1', from: '2026-10-20' }, 'clerk-token').entries.filter((x) => x.amount_paise > 100000000).length, 0);
   });
 

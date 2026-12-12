@@ -345,14 +345,14 @@ function officeLimitSet_(ctx, data) {
 }
 
 // Rule 7 (Uday, 12 Dec 2026): one entry can't be over a school's cap, the same setting and defaults as the game's 1547 money_cap.
-// Settings key money_max_paise = {"LMS1": {"cash": n, "bank": n}, ...}; a missing or bad value falls back to ₹10 lakh cash / ₹1 crore other.
+// Settings key money_max_paise = {"LMS1": {"cash": n, "bank": n}, ...}; a missing or bad value falls back to ₹10 lakh cash / ₹1 crore other; a setting never lifts it past ten times that.
 var OFFICE_MAX_ENTRY_DEFAULT = { cash: 100000000, bank: 1000000000 };
 function officeMaxEntry_(campus, mode) {
   const kind = mode === 'cash' ? 'cash' : 'bank';
   let mine = null;
   try { mine = (JSON.parse(officeSetting_('money_max_paise') || '{}') || {})[campus]; } catch (e) { mine = null; }
   const n = mine && mine[kind];
-  return Number.isSafeInteger(n) && n > 0 ? n : OFFICE_MAX_ENTRY_DEFAULT[kind];
+  return Number.isSafeInteger(n) && n > 0 ? Math.min(n, 10 * OFFICE_MAX_ENTRY_DEFAULT[kind]) : OFFICE_MAX_ENTRY_DEFAULT[kind]; // never past 10× the default (game 1599)
 }
 
 function officeSetting_(key) {
