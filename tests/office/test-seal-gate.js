@@ -75,6 +75,12 @@ module.exports = function run(t) {
     assert.equal(dep({ id: 'd2' }).success, false, 'a closed day still refuses');
   });
 
+  t.test('1559 (G2b-2 low): a handover from an empty unsealed school saves and tells the clerk cash_below_zero', () => {
+    const h = boot(fixture); h.addConfig(); h.addBook('LMS1', '2026-27', { opening: false }); h.addBook('HES', '2026-27');
+    h.setNow(new Date('2026-10-21T10:00:00Z'));
+    const r = h.call('cash.handover', { id: 'h0', date: '2026-10-21', from_account: 'cash:LMS1', to_account: 'cash:HES', amount_paise: 500, bucket: 'fee', note: 'x' }, 'clerk-token');
+    assert.deepEqual([r.success, r.duplicate, r.warnings], [true, false, ['cash_below_zero']]);
+  });
   t.test('1559: a handover into an unsealed receiving book is accepted (no gate)', () => {
     const h = boot(fixture); h.addConfig(); h.addBook('LMS1', '2026-27'); h.addBook('HES', '2026-27', { opening: false });
     h.setNow(new Date('2026-10-21T10:00:00Z'));

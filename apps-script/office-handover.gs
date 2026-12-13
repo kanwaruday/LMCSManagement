@@ -54,7 +54,7 @@ function officeCashHandover_(ctx, data) {
     id: id, handover: id, state: 'pending', from_account: from.id, to_account: to.id, from_campus: from.campus, to_campus: to.campus,
     amount_paise: data.amount_paise, bucket: data.bucket, handover_date: data.date, note: note, by_name: ctx.caller.name || '',
   }, ctx.caller, { action: 'cash.handover', campus: from.campus, auditSs: ss });
-  return { id: id, duplicate: leg.duplicate };
+  return leg.warnings ? { id: id, duplicate: leg.duplicate, warnings: leg.warnings } : { id: id, duplicate: leg.duplicate }; // 1559: cash_below_zero while unsealed (G2b-2 low)
 }
 
 // The receiving campus's handover, or throws (NOT_FOUND, FORBIDDEN_CAMPUS, HANDOVER_SELF: the sender never accepts or disputes).
