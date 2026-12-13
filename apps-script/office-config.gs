@@ -416,6 +416,12 @@ function officeOpeningSet_(ctx, data) {
   // vacation, so the Seal must set or replace the opening of a book that has entries. Only the game's Seal reaches here (SEAL_REQUIRED), and it
   // refuses books already sealed (classic sealCheck: ALREADY_SEALED). The latest Opening row wins (officeOpening_), every balance recomputes from
   // it, and each set keeps its own row plus an Audit row (officeAppend_).
+  // 1587 (G3 low): the latest Seal is the whole truth. With no bank line, a bank figure an EARLIER Seal wrote is cleared to "not set yet" (a ₹0 row
+  // under this seal: zero_seal), so the Finance Head sets it once again; a bank set on its own later (opening.bankSet) is kept
+  const st = officeBankOpeningState_(ss), lastBank = st.index >= 0 ? officeRows_(ss, 'Opening')[st.index] : null;
+  if (!rows.some(function (r) { return r.mode === 'bank'; }) && st.state === 'set' && /^ob:/.test(String(lastBank.seal || ''))) {
+    rows.push({ id: id + ':bank0', campus: data.campus, mode: 'bank', bucket: '', amount_paise: 0, seal: String(data.seal) });
+  }
   rows.forEach(function (r) { officeAppend_(ss, 'Opening', r, ctx.caller, { action: 'opening.set', campus: data.campus }); });
   return { opening: officeOpening_(ss) };
 }

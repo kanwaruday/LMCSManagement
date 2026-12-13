@@ -210,6 +210,17 @@ module.exports = function run(t) {
     assert.equal(h.ctx.officeOpening_(ss).upi, 77);
   });
 
+  t.test('1587 (G3 low): a re-Seal with no bank line clears a bank an earlier Seal wrote (not set yet); a bankSet bank survives a cash-only re-Seal', () => {
+    const h = fresh(), ss = h.ctx.officeOpen_('LMS1', '2026-27'), cash = bal.filter((x) => x.mode === 'cash');
+    const bank = (data) => h.ctx.officeDispatch_(Object.assign({}, h.ctx.officeCaller_('fh-token'), { viaGame: true }), 'opening.bankSet', data);
+    h.seal({ id: 'o1', campus: 'LMS1', balances: cash.concat([{ mode: 'bank', amount_paise: 90000 }]) }, 'fh-token');
+    assert.equal(h.ctx.officeOpening_(ss).bank, 90000);
+    h.seal({ id: 'o2', campus: 'LMS1', balances: cash }, 'fh-token');
+    assert.deepEqual([h.ctx.officeOpening_(ss).bank, h.ctx.officeBankOpeningState_(ss).state], [0, 'zero_seal'], 'not set yet, never the old 90000');
+    bank({ id: 'b1', campus: 'LMS1', amount_paise: 4000 });
+    h.seal({ id: 'o3', campus: 'LMS1', balances: cash }, 'fh-token');
+    assert.deepEqual([h.ctx.officeOpening_(ss).bank, h.ctx.officeBankOpeningState_(ss).state], [4000, 'set'], 'the Finance Head\'s own bank set is kept');
+  });
   t.test('1450 opening.bankSet: through the game only, after the school\'s opening, once; a cash-only seal leaves the bank unset; FeeClerk refused', () => {
     const h = fresh();
     const bank = (data, token) => JSON.parse(JSON.stringify((() => { const c = h.ctx.officeCaller_(token);
