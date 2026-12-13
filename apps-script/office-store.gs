@@ -148,8 +148,8 @@ function officeCheckHeaders() {
 }
 
 // lane-d go-live: run from the editor (reads only). Per school book: how many DayBook rows (and how many are money out), Closes and
-// school-level Opening rows, and the first and last entry date: counts and dates only, no amounts, names or ids. A book with any DayBook
-// row or Close can't take an opening any more (opening.set: OPENING_LOCKED). Reads the sheets raw, so a tab with a bad header is counted too.
+// school-level Opening rows, and the first and last entry date: counts and dates only, no amounts, names or ids. Since 1587 a book with
+// DayBook rows or Closes can still take an opening from the game's Seal (the latest row wins). Reads the sheets raw, so a bad header is counted too.
 function officeGoLiveCheck() {
   const props = PropertiesService.getScriptProperties().getProperties(), out = [];
   const rows = function (ss, tab) {
