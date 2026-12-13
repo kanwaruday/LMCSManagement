@@ -28,7 +28,7 @@ export const CODES = {
   NO_BALANCES: 'No opening balances were sent. Enter the amounts and try again.',
   FORBIDDEN_CAMPUS: 'You do not have access to this campus.',
   FORBIDDEN_ROLE: 'Your role is not allowed to do this.',
-  TOO_BIG: 'That amount is over this school’s limit for one entry. Check the amount; if it is right, split it into smaller entries or ask the Owner to raise the limit.',
+  TOO_BIG: 'That amount is over this school’s limit for one entry. Check the amount. If it is right, ask the Owner to raise the limit.',
   ALREADY_DECIDED: 'Someone has already decided this request. Reload the page to see the decision.',
   OWN_ENTRY: 'You cannot approve your own entry. Another person must approve it.',
   NO_ROW: 'That row was not found. It may have changed. Reload the page and try again.',
