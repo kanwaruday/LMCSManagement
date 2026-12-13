@@ -1,4 +1,5 @@
-// V2, 27 Nov: a school's Day Book takes its first entry only after its opening is set (the game writes it at Seal: opening.set).
+// V2, 27 Nov: a school's Day Book took its first entry only after its opening was set. 1559 (Uday, 13 Dec): no gate any more; clerks enter daily
+// and the books are sealed at the vacation. While unsealed, cash short of zero saves with warning cash_below_zero; once sealed it refuses.
 'use strict';
 const assert = require('assert');
 const { boot } = require('./harness');
@@ -21,23 +22,29 @@ module.exports = function run(t) {
     return h;
   };
   const fee = (id, o) => Object.assign({ id, campus: 'LMS1', entry_date: '2026-10-21', account: 'cash:LMS1', direction: 'IN', mode: 'cash', bucket: 'fee', category: 'fee_collection', amount_paise: 1000 }, o || {});
+  const PDF0 = Buffer.from('%PDF-1.4 synthetic').toString('base64');
+  const bill = (h, id) => h.call('file.upload', { id, campus: 'LMS1', category: 'bill', mime: 'application/pdf', base64: PDF0, name: id + '.pdf' }, 'clerk-token');
   const book = (h, tab) => h.ctx.officeRows_(h.ctx.officeOpen_('LMS1', '2026-27'), tab);
 
-  t.test('seal gate: no opening -> the first entry is OPENING_NOT_SEALED (coded), nothing written; after opening.set it saves', () => {
+  t.test('1559: no opening -> the first entry saves (cash and bank, clerk and Owner); a cash OUT short of zero saves with cash_below_zero', () => {
     const h = fresh();
-    const r = h.call('daybook.add', fee('s1'), 'clerk-token');
-    assert.deepEqual([r.success, r.error, r.code], [false, 'OPENING_NOT_SEALED', 'OPENING_NOT_SEALED']);
-    assert.equal(h.call('daybook.add', fee('s2', { account: 'bank:LMS1', mode: 'bank', bucket: '', category: 'fee_online' }), 'owner-token').error, 'OPENING_NOT_SEALED', 'bank and the Owner too');
-    assert.equal(book(h, 'DayBook').length, 0);
-    assert.equal(h.seal({ id: 'op', campus: 'LMS1', balances: [{ mode: 'cash', bucket: 'fee', amount_paise: 0 }] }, 'fh-token').success, true);
-    assert.equal(h.call('daybook.add', fee('s1'), 'clerk-token').success, true, 'the same id, now saved');
-    assert.equal(book(h, 'DayBook').length, 1);
+    assert.equal(h.call('daybook.add', fee('s1'), 'clerk-token').success, true);
+    assert.equal(h.call('daybook.add', fee('s2', { account: 'bank:LMS1', mode: 'bank', bucket: '', category: 'fee_online' }), 'owner-token').success, true, 'bank and the Owner too');
+    bill(h, 'b3');
+    const out = h.call('daybook.add', fee('s3', { direction: 'OUT', bucket: 'fee', category: 'fee_refund', payee: 'A parent', amount_paise: 1500, file_id: 'b3' }), 'clerk-token');
+    assert.deepEqual([out.success, out.warnings], [true, ['cash_below_zero']]);
+    assert.equal(book(h, 'DayBook').length, 3);
   });
 
-  t.test('seal gate: a bank or credit account opening alone does not count as the school opening', () => {
+  t.test('1559: once the opening is sealed, a cash OUT short of zero is INSUFFICIENT_CASH again (a bank opening alone is not the seal)', () => {
     const h = fresh();
     h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Opening', { id: 'ao', campus: 'LMS1', account: 'bank:LMS1', mode: 'bank', bucket: '', amount_paise: 500 });
-    assert.equal(h.call('daybook.add', fee('s1'), 'clerk-token').error, 'OPENING_NOT_SEALED');
+    bill(h, 'b1');
+    const refund = (id) => fee(id, { direction: 'OUT', category: 'fee_refund', payee: 'A parent', amount_paise: 1, file_id: 'b1' });
+    assert.deepEqual(h.call('daybook.add', refund('r1'), 'clerk-token').warnings, ['cash_below_zero'], 'bank opening only: still unsealed');
+    assert.equal(h.seal({ id: 'op', campus: 'LMS1', balances: [{ mode: 'cash', bucket: 'fee', amount_paise: 0 }] }, 'fh-token').error, 'OPENING_LOCKED', 'a book with entries cannot be sealed from here');
+    h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Opening', { id: 'op:0', campus: 'LMS1', mode: 'cash', bucket: 'fee', amount_paise: 0 });
+    assert.equal(h.call('daybook.add', refund('r2'), 'clerk-token').code, 'INSUFFICIENT_CASH');
   });
 
   t.test('seal gate: a book from before the gate (entries or a closed day, no opening) keeps working: opening.set is locked for it', () => {
@@ -57,32 +64,27 @@ module.exports = function run(t) {
 
   // G2 (27 Nov): deposits, handover legs and fund transfers write the Day Book without daybook.add: the gate is in officeDaybookWrite_
   const PDF = Buffer.from('%PDF-1.4 synthetic').toString('base64');
-  t.test('seal gate: a deposit into an unsealed new book is OPENING_NOT_SEALED, and no Deposits row or leg is written', () => {
+  t.test('1559: a deposit over the fee box into an unsealed book saves with cash_below_zero (both legs); guards still refuse (BAD_ACCOUNT, a closed day)', () => {
     const h = fresh();
     h.call('file.upload', { id: 'slip', campus: 'LMS1', category: 'deposit_proof', mime: 'application/pdf', base64: PDF, name: 's.pdf' }, 'clerk-token');
-    const r = h.call('deposit.add', { id: 'd1', campus: 'LMS1', covers_date: '2026-10-21', amount_paise: 500, bank_ref: 'UTR1', file_id: 'slip' }, 'clerk-token');
-    assert.equal(r.error, 'OPENING_NOT_SEALED');
-    assert.equal(book(h, 'Deposits').length, 0); assert.equal(book(h, 'DayBook').length, 0);
+    const dep = (o) => h.call('deposit.add', Object.assign({ id: 'd1', campus: 'LMS1', covers_date: '2026-10-21', amount_paise: 500, bank_ref: 'UTR1', file_id: 'slip' }, o || {}), 'clerk-token');
+    assert.equal(dep({ bank_account: 'bank:HES' }).error, 'BAD_ACCOUNT');
+    const r = dep();
+    assert.deepEqual([r.success, r.duplicate, r.warnings], [true, false, ['cash_below_zero']]);
+    assert.equal(book(h, 'Deposits').length, 1); assert.equal(book(h, 'DayBook').length, 2);
+    h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Closes', { id: 'cl', campus: 'LMS1', close_date: '2026-10-21', kind: 'close' });
+    assert.equal(dep({ id: 'd2' }).success, false, 'a closed day still refuses');
   });
 
-  t.test('seal gate: a handover into an unsealed receiving book: accept is OPENING_NOT_SEALED, no IN leg, the handover stays pending', () => {
+  t.test('1559: a handover into an unsealed receiving book is accepted (no gate)', () => {
     const h = boot(fixture); h.addConfig(); h.addBook('LMS1', '2026-27'); h.addBook('HES', '2026-27', { opening: false });
     h.setNow(new Date('2026-10-21T10:00:00Z'));
     ['petty', 'fee', 'other'].forEach((b) => h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Opening', { id: 'seed-' + b, campus: 'LMS1', mode: 'cash', bucket: b, amount_paise: 1000000 }));
     assert.equal(h.call('cash.handover', { id: 'h1', date: '2026-10-21', from_account: 'cash:LMS1', to_account: 'cash:HES', amount_paise: 20000, bucket: 'fee', note: 'x' }, 'clerk-token').success, true);
-    const r = h.call('cash.accept', { id: 'req-h1', handover: 'h1' }, 'hes-token');
-    assert.equal(r.error, 'OPENING_NOT_SEALED');
-    assert.equal(h.ctx.officeRows_(h.ctx.officeOpen_('HES', '2026-27'), 'DayBook').length, 0);
-    assert.equal(JSON.parse(JSON.stringify(h.call('cash.handovers', {}, 'hes-token').handovers))[0].state, 'pending');
-    h.seal({ id: 'op', campus: 'HES', balances: [{ mode: 'cash', bucket: 'fee', amount_paise: 0 }] }, 'fh-token');
-    assert.equal(h.call('cash.accept', { id: 'req-h1', handover: 'h1' }, 'hes-token').success, true, 'accepted once the opening is set');
+    assert.equal(h.call('cash.accept', { id: 'req-h1', handover: 'h1' }, 'hes-token').success, true);
+    assert.equal(h.ctx.officeRows_(h.ctx.officeOpen_('HES', '2026-27'), 'DayBook').length, 1);
   });
 
-  t.test('seal gate: a reversal is never refused by the gate', () => {
-    const h = fresh();
-    assert.doesNotThrow(() => h.ctx.officeAssertOpening_(h.ctx.officeOpen_('LMS1', '2026-27'), { reverses: 'x' }));
-    assert.throws(() => h.ctx.officeAssertOpening_(h.ctx.officeOpen_('LMS1', '2026-27'), {}), /OPENING_NOT_SEALED/);
-  });
 
   // audit #7 (V2, 28 Nov): the opening is set only by the game's Seal
   t.test('seal only: opening.set from a portal page or without a seal id is SEAL_REQUIRED and writes nothing; the game path records the seal', () => {

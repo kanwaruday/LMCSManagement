@@ -35,16 +35,12 @@ module.exports = function run(t) {
   const rows = (h, c) => h.ctx.officeRows_(h.ctx.officeOpen_(c, '2026-27'), 'DayBook');
   const bank = (h, c, date) => h.call('daybook.balances', { campus: c, date: date || '2026-10-21' }, 'owner-token').closing;
 
-  t.test('seal gate: a transfer into or out of an unsealed new book is OPENING_NOT_SEALED and writes neither leg (never half a transfer)', () => {
+  t.test('1559: a transfer into or out of an unsealed new book goes through, both legs (no opening gate)', () => {
     const into = fresh({ unsealed: ['HES'] });
-    assert.equal(xfer(into).error, 'OPENING_NOT_SEALED');
-    assert.deepEqual([rows(into, 'LMS1').length, rows(into, 'HES').length], [0, 0], 'the OUT leg is not written before the IN book is checked');
-    const out = fresh({ unsealed: ['LMS1'] });
-    assert.equal(xfer(out).error, 'OPENING_NOT_SEALED');
-    assert.deepEqual([rows(out, 'LMS1').length, rows(out, 'HES').length], [0, 0]);
-    into.seal({ id: 'op', campus: 'HES', balances: [{ mode: 'bank', amount_paise: 0 }] }, 'fh-token');
-    assert.equal(xfer(into).success, true, 'the same transfer goes through once the opening is set');
+    assert.equal(xfer(into).success, true);
     assert.deepEqual([rows(into, 'LMS1').length, rows(into, 'HES').length], [1, 1]);
+    const out = fresh({ unsealed: ['LMS1'] });
+    assert.equal(xfer(out).success, true);
   });
 
   t.test('fund.transfer writes an OUT leg in the from book and an IN leg in the to book, linked', () => {

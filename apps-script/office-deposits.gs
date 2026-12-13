@@ -44,14 +44,15 @@ function officeDepositAdd_(ctx, data) {
   const acct = officeAccount_(bankAccount);
   if (!acct || !acct.active || acct.kind !== 'bank' || acct.campus !== data.campus) throw new Error('BAD_ACCOUNT');
   officeAssertOpen_(ss, today); // covers_date may be a closed day; the deposit itself lands today
-  officeAssertOpening_(ss, {}); // before the Deposits row: an unsealed new book takes no deposit (the legs would be refused after it)
   const book = officeRows_(ss, 'DayBook');
-  if (data.amount_paise > officeBalances_(officeOpening_(ss), book, today).closing.cash.fee) throw officeCoded_('INSUFFICIENT_CASH');
+  // 1559: over the fee box WARNS while the opening is not sealed (the cash-out leg saves the same way); sealed, it refuses as before
+  const below = data.amount_paise > officeBalances_(officeOpening_(ss), book, today).closing.cash.fee;
+  if (below && officeHasOpening_(ss)) throw officeCoded_('INSUFFICIENT_CASH');
   const res = officeAppend_(ss, 'Deposits', {
     id: data.id, campus: data.campus, covers_date: data.covers_date, amount_paise: data.amount_paise, bank_ref: bankRef, file_id: data.file_id, bank_account: bankAccount,
   }, ctx.caller, { action: 'deposit.add', campus: data.campus });
   officeDepositLegs_(ctx, ss, res.id, data.campus, today, data.amount_paise, bankRef, data.covers_date, data.file_id, bankAccount);
-  return { id: res.id, duplicate: false };
+  return below ? { id: res.id, duplicate: false, warnings: ['cash_below_zero'] } : { id: res.id, duplicate: false };
 }
 
 // Writes both Day Book legs of a deposit; each is idempotent by id, so re-running only fills gaps.
@@ -211,8 +212,6 @@ function officeFundTransfer_(ctx, data) {
       settles: id + '-' + other, source: 'live',
     }, 'fund.transfer');
   };
-  if (!hasOut) officeAssertOpening_(outSs, {}); // both books before either leg: never half a transfer into an unsealed book
-  if (!hasIn) officeAssertOpening_(inSs, {});
   const a = leg(outSs, 'out', 'in', from, to, 'OUT', 'fund_transfer_out'), b = leg(inSs, 'in', 'out', to, from, 'IN', 'fund_transfer_in');
   return { id: id, duplicate: a.duplicate || b.duplicate };
 }

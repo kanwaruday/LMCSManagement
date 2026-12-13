@@ -168,7 +168,8 @@ function officeDaybookAdd_(ctx, data) {
   if (data.direction === 'OUT' && mode !== 'credit'
       && officeWeekOverLimit_(ss, row)) warnings.push('payee_week_over_limit');
   const saved = officeDaybookWrite_(ss, ctx, row, 'daybook.add');
-  return warnings.length ? Object.assign({}, saved, { warnings: warnings }) : saved;
+  const all = warnings.concat(saved.warnings || []);
+  return all.length ? Object.assign({}, saved, { warnings: all }) : saved;
 }
 
 // lane-d: a payment that looks like one already in the books (it is still saved: the clerk reverses it if it was a mistake).
@@ -203,8 +204,7 @@ function officeLastOdometer_(campus, vehicle, date) {
 }
 
 function officeDaybookWrite_(ss, ctx, row, action, createdBy) {
-  officeAssertOpening_(ss, row);
-  officeAssertCashFloor_(ss, row);
+  const below = officeAssertCashFloor_(ss, row); // 1559: no opening gate any more (Uday, 13 Dec: clerks enter daily, books sealed at the vacation)
   const res = officeAppend_(ss, 'DayBook', row, ctx.caller, { action: action, campus: row.campus, createdBy: createdBy });
   if (row.category === 'fuel' && !res.duplicate) { // feeds the GPS fuel checks; a failure here never loses the entry
     try { officeFuelMirror_(row.campus, Object.assign({}, row, { id: res.id })); } catch (err) { console.error('Fuel mirror: ' + err.message); }
@@ -213,17 +213,7 @@ function officeDaybookWrite_(ss, ctx, row, action, createdBy) {
   if (cat && cat.pnl_column === 'service' && !res.duplicate) { // Fleet Operations' service bills (and their reversals); same rule as fuel
     try { officeServiceMirror_(row.campus, Object.assign({}, row, { id: res.id })); } catch (err) { console.error('Service mirror: ' + err.message); }
   }
-  return { id: res.id, duplicate: res.duplicate };
-}
-
-// V2, 27 Nov (G2: the gate sat in daybook.add only, so a deposit, an ERP line or a handover leg could be a book's first row and open it):
-// EVERY Day Book row is written here, so a book takes its first row only after the school's opening is set (the game writes it at Seal:
-// opening.set). A reversal is never refused (it undoes a row already there). A book that already has entries or a closed day keeps
-// working: opening.set is locked for it (OPENING_LOCKED), so refusing would strand it. A retry of a saved row passes (the book has it).
-function officeAssertOpening_(ss, row) {
-  if (row.reverses) return;
-  if (officeHasOpening_(ss) || officeRows_(ss, 'DayBook').length || officeRows_(ss, 'Closes').length) return;
-  throw officeCoded_('OPENING_NOT_SEALED');
+  return below ? { id: res.id, duplicate: res.duplicate, warnings: ['cash_below_zero'] } : { id: res.id, duplicate: res.duplicate };
 }
 
 // lane-d (G2b FIX): cash never goes below zero, on any day. A cash OUT lowers the closing of its own day and of every later day, so
@@ -232,10 +222,13 @@ function officeAssertOpening_(ss, row) {
 // the dispatcher holds the script lock around the whole action, so the check and the write are one step for two clerks at once.
 // ponytail: one financial year's book; a payment backdated into last year isn't checked against this year's days (the book's
 // opening is carried by hand at 1 April), add a cross-year walk if backdating across 1 April is ever allowed.
+// 1559 (Uday, 13 Dec): while the school's opening is not set (not sealed yet), a short box WARNS: the row saves and this returns true
+// (the caller adds 'cash_below_zero'); once the opening is sealed it refuses as before. false = the cash is there.
 function officeAssertCashFloor_(ss, row) {
-  if (row.mode !== 'cash' || row.direction !== 'OUT') return;
+  if (row.mode !== 'cash' || row.direction !== 'OUT') return false;
+  const short = function () { if (officeHasOpening_(ss)) throw officeCoded_('INSUFFICIENT_CASH'); return true; };
   const rows = officeRows_(ss, 'DayBook');
-  if (rows.some(function (r) { return r.id === String(row.id); })) return; // a retry: the row is already counted
+  if (rows.some(function (r) { return r.id === String(row.id); })) return false; // a retry: the row is already counted
   let run = officeBalances_(officeOpening_(ss), rows, row.entry_date).closing.cash[row.bucket], low = run;
   const later = rows.filter(function (r) { return r.mode === 'cash' && r.bucket === row.bucket && r.entry_date > row.entry_date; })
     .sort(function (a, b) { return a.entry_date < b.entry_date ? -1 : a.entry_date > b.entry_date ? 1 : 0; });
@@ -243,7 +236,7 @@ function officeAssertCashFloor_(ss, row) {
     run += r.direction === 'IN' ? r.amount_paise : -r.amount_paise;
     if (i === later.length - 1 || later[i + 1].entry_date !== r.entry_date) low = Math.min(low, run); // end of that day
   });
-  if (row.amount_paise > low) throw officeCoded_('INSUFFICIENT_CASH');
+  if (row.amount_paise > low) return short();
   // lane-d slice 2 (G2b low): a payment backdated into last year also leaves this year's cash short (its opening was carried over),
   // so it must fit under the lowest closing of every day in this year's book too
   const nowFy = officeFy_(officeToday_());
@@ -255,8 +248,9 @@ function officeAssertCashFloor_(ss, row) {
       run2 += r.direction === 'IN' ? r.amount_paise : -r.amount_paise;
       if (i === curRows.length - 1 || curRows[i + 1].entry_date !== r.entry_date) low2 = Math.min(low2, run2);
     });
-    if (row.amount_paise > low2) throw officeCoded_('INSUFFICIENT_CASH');
+    if (row.amount_paise > low2) return short();
   }
+  return false;
 }
 
 // ── lane-d slice 2: cash approvals (Uday, 19 Nov: "a cash entry above 2000 should be sent for approvals") ──
