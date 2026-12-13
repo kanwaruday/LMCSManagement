@@ -412,8 +412,10 @@ function officeOpeningSet_(ctx, data) {
   })[0];
   if (prior) return { opening: officeOpening_(prior), duplicate: true };
   const ss = officeOpen_(data.campus, officeFy_(officeToday_()));
-  // Opening feeds every day's balance: locked once any entry exists or any day has ever been closed (R36).
-  if (officeRows_(ss, 'DayBook').length || officeRows_(ss, 'Closes').length) throw new Error('OPENING_LOCKED');
+  // 1587 mirror (13 Dec): no OPENING_LOCKED for entries or closed days any more. Clerks enter before the Seal (1559) and Uday seals in the
+  // vacation, so the Seal must set or replace the opening of a book that has entries. Only the game's Seal reaches here (SEAL_REQUIRED), and it
+  // refuses books already sealed (classic sealCheck: ALREADY_SEALED). The latest Opening row wins (officeOpening_), every balance recomputes from
+  // it, and each set keeps its own row plus an Audit row (officeAppend_).
   rows.forEach(function (r) { officeAppend_(ss, 'Opening', r, ctx.caller, { action: 'opening.set', campus: data.campus }); });
   return { opening: officeOpening_(ss) };
 }

@@ -170,11 +170,11 @@ module.exports = function run(t) {
     assert.equal(add(h, { entry_date: '2026-10-18' }).success, true, 'nothing later is closed now');
   });
 
-  t.test('opening.set is locked once any day is closed, even with no entries', () => {
+  t.test('1587: the Seal sets the opening even when a day is already closed', () => {
     const h = fresh();
     close(h, '2026-10-20');
     const r = h.seal({ id: 'op', campus: 'LMS1', balances: [{ mode: 'bank', amount_paise: 5 }] }, 'fh-token');
-    assert.equal(r.error, 'OPENING_LOCKED');
+    assert.equal(r.success, true);
   });
   // Review Focus 4: a day close is the cash count; bank, UPI and credit rows keep their real date.
   t.test('late bank/UPI/credit rows dated into a closed day are accepted; a cash row that day is DAY_CLOSED', () => {

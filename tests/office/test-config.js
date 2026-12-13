@@ -257,13 +257,13 @@ module.exports = function run(t) {
     assert.equal(b2.code, 'BANK_OPENING_SET', 'a real (non-zero) bank opening from a Seal is refused');
   });
 
-  t.test('opening.set after first daybook row returns OPENING_LOCKED', () => {
+  t.test('1587: the Seal after the first daybook row sets the opening (unsealed books; replaced = new row + Audit)', () => {
     const h = fresh();
     const ss = h.ctx.officeOpen_('LMS1', '2026-27');
     h.ctx.officeAppend_(ss, 'DayBook', { id: 'd1', campus: 'LMS1', entry_date: '2026-10-21', direction: 'IN', amount_paise: 100 }, { email: 'clerk@example.org' }, {});
     const r = h.seal({ id: 'o1', campus: 'LMS1', balances: bal }, 'fh-token');
-    assert.equal(r.success, false); assert.equal(r.error, 'OPENING_LOCKED');
-    assert.equal(h.ctx.officeRows_(ss, 'Opening').length, 0);
+    assert.equal(r.success, true);
+    assert.equal(h.ctx.officeRows_(ss, 'Opening').length, bal.length);
   });
 
   t.test('bucket is required when mode is cash', () => {

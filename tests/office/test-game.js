@@ -225,7 +225,9 @@ module.exports = function run(t) {
     assert.deepStrictEqual([b.opening.cash.petty, b.opening.cash.fee, b.opening.bank], [120000, 845000, 2500000], 'the Day Book starts from the sealed count');
     assert.strictEqual(h.game('gameOpeningSet', { id: 'seal-LMS2', seal: SEAL, balances: JSON.stringify(bal) }, O).data.duplicate, true, 'a resend');
     assert.strictEqual(h.game('gameDaybookAdd', { id: 'f1', entry_date: '2026-10-21', account: 'cash:LMS2', direction: 'IN', bucket: 'fee', category: 'fee_collection', amount_paise: '1000' }, { campus: 'LMS2' }).data.duplicate, false);
-    assert.strictEqual(h.game('gameOpeningSet', { id: 'seal-LMS2-b', seal: SEAL, balances: JSON.stringify(bal) }, O).data.code, 'OPENING_LOCKED', 'not after the first entry');
+    const re = h.game('gameOpeningSet', { id: 'seal-LMS2-b', seal: SEAL, balances: JSON.stringify(bal.map((x) => x.bucket === 'fee' ? Object.assign({}, x, { amount_paise: 900000 }) : x)) }, O);
+    assert.deepStrictEqual(J(re.data.opening.cash), { petty: 120000, fee: 900000, other: 0 }, '1587: after the first entry the (re)Seal replaces the opening; the latest row wins');
+    assert.strictEqual(h.call('daybook.balances', { campus: 'LMS2', date: '2026-10-21' }, 'owner-token').closing.cash.fee, 901000, 'the balance recomputes');
     assert.strictEqual(h.game('gameOpeningSet', { id: 'x', seal: SEAL, balances: '{bad' }, O).data.code, 'BAD_INPUT');
   });
 
@@ -247,7 +249,8 @@ module.exports = function run(t) {
     assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-1', amount_paise: '2500000' }, V).data.duplicate, true, 'a resend of the same id');
     assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-2', amount_paise: '9' }, O).data.code, 'BANK_OPENING_SET', 'a second set, even by the Owner');
     assert.strictEqual(h.game('gameOpeningBankSet', { id: 'bk-3', amount_paise: '-5' }, O).data.code !== undefined, true);
-    assert.strictEqual(h.game('gameOpeningSet', { id: 'seal-LMS2-b', seal: SEAL, balances: JSON.stringify(cashOnly) }, O).data.code, 'OPENING_LOCKED', 'the cash opening stays locked');
+    const rs = h.game('gameOpeningSet', { id: 'seal-LMS2-b', seal: SEAL, balances: JSON.stringify(cashOnly) }, O).data;
+    assert.deepStrictEqual([rs.opening.cash.fee, rs.opening.bank], [845000, 2500000], '1587: a cash-only re-Seal replaces the cash opening and leaves the bank set once');
   });
 
   t.test('lane-d go-live (G2): seal A → unseal → re-seal B (a new id) while the book is empty: the Day Book opens at B; the same id again is a duplicate', () => {

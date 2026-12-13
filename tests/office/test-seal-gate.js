@@ -42,8 +42,7 @@ module.exports = function run(t) {
     bill(h, 'b1');
     const refund = (id) => fee(id, { direction: 'OUT', category: 'fee_refund', payee: 'A parent', amount_paise: 1, file_id: 'b1' });
     assert.deepEqual(h.call('daybook.add', refund('r1'), 'clerk-token').warnings, ['cash_below_zero'], 'bank opening only: still unsealed');
-    assert.equal(h.seal({ id: 'op', campus: 'LMS1', balances: [{ mode: 'cash', bucket: 'fee', amount_paise: 0 }] }, 'fh-token').error, 'OPENING_LOCKED', 'a book with entries cannot be sealed from here');
-    h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Opening', { id: 'op:0', campus: 'LMS1', mode: 'cash', bucket: 'fee', amount_paise: 0 });
+    assert.equal(h.seal({ id: 'op', campus: 'LMS1', balances: [{ mode: 'cash', bucket: 'fee', amount_paise: 0 }] }, 'fh-token').success, true, '1587: the vacation Seal sets the opening of a book with entries');
     assert.equal(h.call('daybook.add', refund('r2'), 'clerk-token').code, 'INSUFFICIENT_CASH');
   });
 
@@ -51,7 +50,7 @@ module.exports = function run(t) {
     const h = fresh();
     h.ctx.officeAppend_(h.ctx.officeOpen_('LMS1', '2026-27'), 'DayBook', { id: 'old', campus: 'LMS1', entry_date: '2026-10-20', direction: 'IN', mode: 'bank', account: 'bank:LMS1', category: 'fee_online', amount_paise: 100 }, { email: 'clerk@example.org' }, {});
     assert.equal(h.call('daybook.add', fee('s3'), 'clerk-token').success, true);
-    assert.equal(h.seal({ id: 'op', campus: 'LMS1', balances: [{ mode: 'bank', amount_paise: 1 }] }, 'fh-token').error, 'OPENING_LOCKED');
+    assert.equal(h.seal({ id: 'op', campus: 'LMS1', balances: [{ mode: 'bank', amount_paise: 1 }] }, 'fh-token').success, true, '1587: entries no longer lock the Seal');
   });
 
   t.test('seal gate: a retry of an entry already saved is still a duplicate (P9)', () => {
