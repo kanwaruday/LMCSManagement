@@ -10,3 +10,9 @@ assert.ok(guard > 0 && guard < src.indexOf("if (action === 'teacherstats') retur
 assert.ok(guard < src.indexOf("if (action === 'ssdashboard') return"), 'the guard runs BEFORE ssdashboard returns');
 assert.ok(guard > src.indexOf('pdrLimitedAllows_(caller, action, false)'), 'after the elevated/limited check');
 console.log('ss-marks-gate: all passed');
+
+// 2026-12-17 (G3): the game router's gamessmine (principal-dr.gs) -> pdrGameMySs_ must not return the teacher's own marks
+const gtm = fs.readFileSync(path.join(__dirname, '../../apps-script/game-teacher-me.gs'), 'utf8');
+const fn = gtm.slice(gtm.indexOf('function pdrGameMySs_'), gtm.indexOf('function pdrGameMyEvents_'));
+assert.ok(!/myTeacherSsStats_/.test(fn) && /found: false/.test(fn), 'gameSsMine gives a teacher no SS marks');
+console.log('ss-marks-gate: gameSsMine closed');

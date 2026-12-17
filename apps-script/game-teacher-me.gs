@@ -6,12 +6,8 @@
 /** gameSsMine {}: the caller's own SS average and rubric. Who they are comes only from the verified email (Auth email -> Employee code
  *  in teacher-portal.gs), never from a name the game sends. Only the numbers go back: no teacher name, no other teacher's rows. */
 function pdrGameMySs_(c) {
-  const out = myTeacherSsStats_({ email: c.email, campusId: c.campusId, name: '' });
-  if (!out.success) return out;
-  const s = out.found ? out.stats : null;
-  return { success: true, data: { found: !!s, rubricParams: out.rubricParams,
-    stats: s ? { avgTotal: s.avgTotal, submissionCount: s.submissionCount, avgPerParam: s.avgPerParam,
-      lastSubmission: s.lastSubmission && typeof s.lastSubmission.toISOString === 'function' ? s.lastSubmission.toISOString() : String(s.lastSubmission || '') } : null } };
+  // 2026-12-17 HOTFIX (Uday: "only principal and owners"): the person marked never reads their own SS marks.
+  return { success: true, data: { found: false, rubricParams: [], stats: null } };
 }
 
 /** gamePdrMyEvents {}: the school's official calendar for the next 14 days (titles and times only), the same events the teacher
