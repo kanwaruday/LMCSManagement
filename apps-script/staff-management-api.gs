@@ -104,13 +104,16 @@ const STAFF_SCHOOL_PREFIX = {
 const STAFF_HIDDEN_DEPARTMENTS = ['admintm'];
 
 // 17 Dec (Uday: "no one, lower on the hierarchy sees a seniors data"): a Coordinator's or Owner's file (ID, bank, personal) opens
-// only for the Owner or for that person themself -- whatever department they sit in. The allowlist role is the seniority; rows are
-// the allowlist sheet's values (email col A, role col D). Answers "hide it?".
-const STAFF_SENIOR_ROLES = ['Coordinator', 'Owner'];
+// only for the Owner or for that person themself -- whatever department they sit in. The allowlist role is the seniority (the MDs
+// sit on it as Owner; HR is a Coordinator function, not a role); rows are the allowlist sheet's values (email col A, role col D).
+// targetEmail is EmpPersonal.AuthEmail. Fails CLOSED: with no real address we cannot tell a senior apart, so only the Owner opens it.
+// Answers "hide it?".
+const STAFF_SENIOR_ROLES = ['Coordinator', 'Owner', 'FinanceHead', 'Accounts'];
 function staffSeniorHidden_(caller, targetEmail, rows) {
   if ((caller.roles || []).indexOf('Owner') !== -1) return false;
   const email = String(targetEmail || '').trim().toLowerCase();
-  if (!email || email === String(caller.email || '').toLowerCase()) return false;
+  if (email.indexOf('@') === -1) return true;
+  if (email === String(caller.email || '').trim().toLowerCase()) return false;
   return rows.slice(1).some(function (r) {
     return String(r[0] || '').trim().toLowerCase() === email &&
       String(r[3] || '').split(',').some(function (x) { return STAFF_SENIOR_ROLES.indexOf(x.trim()) !== -1; });
@@ -1217,10 +1220,8 @@ function readCertificateLinks_(ss, code) {
 function employeeDetail_(data, caller) {
   if (!data.employeeCode) throw new Error('employeeCode is required');
   const ss = openEmpWorkbook_();
-  const master = readRowByCode_(ss, 'EmpMaster', data.employeeCode, ['OldSystemID', 'NewEmployeeCode']);
+  const master = readRowByCode_(ss, 'EmpMaster', data.employeeCode, ['AuthEmail', 'OldSystemID', 'NewEmployeeCode']);
   if (!master) throw new Error('Employee not found: ' + data.employeeCode);
-  const authEmail = master.AuthEmail; // read for the senior check below, never returned
-  delete master.AuthEmail;
   // Same "Employee not found" error as a truly-missing code -- a hidden
   // employee (see STAFF_HIDDEN_DEPARTMENTS above) should look identical to
   // one that doesn't exist, not distinguishable as "exists but blocked."
@@ -1230,13 +1231,13 @@ function employeeDetail_(data, caller) {
   }
   const school = String(master.SchoolCode || '').trim().toUpperCase();
   assertScope_(caller, [school]);
-  if (staffSeniorHidden_(caller, authEmail, SpreadsheetApp.openById(STAFF_ALLOWLIST_SHEET_ID).getSheets()[0].getDataRange().getValues())) {
+  // The real address is EmpPersonal.AuthEmail; EmpMaster's AuthEmail column holds a bare row number (see the note above listEmployees_).
+  const personal = readRowByCode_(ss, 'EmpPersonal', data.employeeCode, ['Staff Master']);
+  if (staffSeniorHidden_(caller, personal && personal.AuthEmail, SpreadsheetApp.openById(STAFF_ALLOWLIST_SHEET_ID).getSheets()[0].getDataRange().getValues())) {
     throw new Error('Employee not found: ' + data.employeeCode);
   }
 
   const detail = { EmpMaster: master };
-
-  const personal = readRowByCode_(ss, 'EmpPersonal', data.employeeCode, ['Staff Master']);
   if (personal) detail.EmpPersonal = personal;
 
   const salary = readRowFieldsByCode_(ss, 'EmpSalary', data.employeeCode, ['EmployeeType', 'Designation', 'Department', 'WorkingHour']);
