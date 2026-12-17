@@ -688,6 +688,20 @@ function hirLegwork_(list, nowMs) {
 }
 
 // A Fee Clerk books slots and chases documents: no salary, notes, report contents or earlier rounds.
+// 17 Dec (Uday: "no one, lower on the hierarchy sees a seniors data"): does this text (a Branches cell "LMS-1, LMS-4", an approvals
+// campusId "LMS4") name one of the caller's OWN schools (not the hiring district)? campusId ALL sees every row; a row that names no
+// school is hidden from a locked caller.
+function hirSeesBranches_(caller, text) {
+  const mine = String(caller.campusId || '').toUpperCase().split(',').map(function (c) { return c.trim(); }).filter(Boolean);
+  if (mine.indexOf('ALL') !== -1) return true;
+  return (String(text || '').match(/LMS[-\s]?\d/gi) || []).some(function (t) { return mine.indexOf('LMS' + t.slice(-1)) !== -1; });
+}
+// The same check for one applicant sheet row (action=hiringrownotes).
+function hirSeesRow_(caller, row) {
+  const r = parseInt(row, 10);
+  if (!r || r < 2) return false;
+  return hirSeesBranches_(caller, hirSheet_().getRange(r, HIR_COL.BRANCHES).getValue());
+}
 function hirForCaller_(caller, list) {
   if (hirElevated_(caller)) return list;
   return list.map(function (a) {
@@ -1439,12 +1453,13 @@ function hirIrSheet_() {
   if (!sheet) throw new Error('Interview Reports sheet tab not found');
   return sheet;
 }
-function hiringCheckInterviewReport_(phone) {
+function hiringCheckInterviewReport_(phone, caller) {
   const target = hirNormalizePhone_(phone);
   if (!target) return { found: false };
   const values = hirIrSheet_().getDataRange().getValues();
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
+    if (caller && !hirSeesBranches_(caller, r[HIR_IR_COL.BRANCH])) continue; // 17 Dec: only the caller's schools' reports
     if (hirNormalizePhone_(r[HIR_IR_COL.PHONE]) === target) {
       return { found: true, remarks: String(r[HIR_IR_COL.REMARKS] || '').trim(), pdf: String(r[HIR_IR_COL.PDF] || '').trim() };
     }

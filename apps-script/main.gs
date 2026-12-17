@@ -80,7 +80,7 @@
 //                         see its own header for the incentive-engine
 //                         connection and the EmployeeCode join-key
 //                         reasoning.
-//   salary.gs           -- action=salaryepfexemptionstatus/salaryconfig
+//   salary.gs           -- action=salaryepfexemptionstatus/salaryconfig (Owner only, 17 Dec)
 //                         (GET). Salary Dashboard's offer-letter
 //                         calculator (salary/index.html) computes the
 //                         FORMULA client-side, but every rate/table it
@@ -193,16 +193,12 @@ function doGet(e) {
     if (action === 'hiringapplicants') return jsonOut_(hiringApplicants_(caller));
     if (action === 'hiringapprovalstatus') return jsonOut_(hiringApprovalStatus_(caller));
     if (action === 'apptlist') return jsonOut_(apptList_(caller));
-    if (action === 'hiringcheckinterviewreport') return jsonOut_(hiringCheckInterviewReport_(e.parameter.phone));
-    if (action === 'hiringrownotes') return jsonOut_(hiringRowNotes_(e.parameter.row));
-    if (action === 'salaryepfexemptionstatus') return jsonOut_({ success: true, approved: salEpfExemptionApproved_(e.parameter.name) });
-    if (action === 'salaryconfig') return jsonOut_(salaryConfig_());
-    // TEMPORARY diagnostic (2026-09-28) -- remove once the PayScale Table
-    // Pre-Basic Pay/Grade Pay parsing issue is confirmed fixed. Trigger
-    // from the Salary Dashboard's own browser console (already signed in,
-    // so SESSION.idToken is real) with:
-    //   fetch(PDR_BACKEND_URL + '?action=diagpayscale&idToken=' + encodeURIComponent(SESSION.idToken)).then(r=>r.json()).then(console.log)
-    if (action === 'diagpayscale') return jsonOut_(salDiagnosePayScale_());
+    // 17 Dec (Uday: "no one, lower on the hierarchy sees a seniors data"): the hiring lookups read only the caller's own schools' rows,
+    // and the pay-scale / rates / tuition bundle is the Owner's alone. The TEMPORARY diagpayscale probe is gone.
+    if (action === 'hiringcheckinterviewreport') return jsonOut_(hiringCheckInterviewReport_(e.parameter.phone, caller));
+    if (action === 'hiringrownotes') return jsonOut_(hirSeesRow_(caller, e.parameter.row) ? hiringRowNotes_(e.parameter.row) : { success: false, error: 'Not authorized' });
+    if (action === 'salaryepfexemptionstatus') return jsonOut_({ success: true, approved: salEpfExemptionApproved_(e.parameter.name, caller) });
+    if (action === 'salaryconfig') return jsonOut_(callerHasRole_(caller, 'Owner') ? salaryConfig_() : { success: false, error: 'Not authorized' });
     // viewAsCode: Owner Test Mode -- see pdrResolveViewAsCaller_'s own
     // comment. Only ever changes anything if `caller` already verified
     // as Owner; every other caller gets their own real identity back.

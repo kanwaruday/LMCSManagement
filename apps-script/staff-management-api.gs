@@ -103,6 +103,20 @@ const STAFF_SCHOOL_PREFIX = {
 // sync if this list ever changes.
 const STAFF_HIDDEN_DEPARTMENTS = ['admintm'];
 
+// 17 Dec (Uday: "no one, lower on the hierarchy sees a seniors data"): a Coordinator's or Owner's file (ID, bank, personal) opens
+// only for the Owner or for that person themself -- whatever department they sit in. The allowlist role is the seniority; rows are
+// the allowlist sheet's values (email col A, role col D). Answers "hide it?".
+const STAFF_SENIOR_ROLES = ['Coordinator', 'Owner'];
+function staffSeniorHidden_(caller, targetEmail, rows) {
+  if ((caller.roles || []).indexOf('Owner') !== -1) return false;
+  const email = String(targetEmail || '').trim().toLowerCase();
+  if (!email || email === String(caller.email || '').toLowerCase()) return false;
+  return rows.slice(1).some(function (r) {
+    return String(r[0] || '').trim().toLowerCase() === email &&
+      String(r[3] || '').split(',').some(function (x) { return STAFF_SENIOR_ROLES.indexOf(x.trim()) !== -1; });
+  });
+}
+
 // Read-only actions get their token verification CACHED (below) -- these
 // fire far more often than writes (nextcode alone re-fires on every
 // School/Date-of-Joining keystroke in New Hire) and a few minutes of
@@ -1203,8 +1217,10 @@ function readCertificateLinks_(ss, code) {
 function employeeDetail_(data, caller) {
   if (!data.employeeCode) throw new Error('employeeCode is required');
   const ss = openEmpWorkbook_();
-  const master = readRowByCode_(ss, 'EmpMaster', data.employeeCode, ['AuthEmail', 'OldSystemID', 'NewEmployeeCode']);
+  const master = readRowByCode_(ss, 'EmpMaster', data.employeeCode, ['OldSystemID', 'NewEmployeeCode']);
   if (!master) throw new Error('Employee not found: ' + data.employeeCode);
+  const authEmail = master.AuthEmail; // read for the senior check below, never returned
+  delete master.AuthEmail;
   // Same "Employee not found" error as a truly-missing code -- a hidden
   // employee (see STAFF_HIDDEN_DEPARTMENTS above) should look identical to
   // one that doesn't exist, not distinguishable as "exists but blocked."
@@ -1214,6 +1230,9 @@ function employeeDetail_(data, caller) {
   }
   const school = String(master.SchoolCode || '').trim().toUpperCase();
   assertScope_(caller, [school]);
+  if (staffSeniorHidden_(caller, authEmail, SpreadsheetApp.openById(STAFF_ALLOWLIST_SHEET_ID).getSheets()[0].getDataRange().getValues())) {
+    throw new Error('Employee not found: ' + data.employeeCode);
+  }
 
   const detail = { EmpMaster: master };
 
