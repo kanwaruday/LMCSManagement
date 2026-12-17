@@ -135,7 +135,8 @@ const GOOGLE_CLIENT_ID = '697999989724-mvi85iobr20g4mm8a8nrjd1rms2o8tf6.apps.goo
 // their own Approvals requests instead of gaining access to every
 // other action by accident. Extend this list, not verifyCallerToken_'s
 // role check, when Teacher Portal grows a new self-scoped action.
-const PDR_TEACHER_GET_ACTIONS = ['approvalslist', 'approvaldetail', 'approvedleave', 'myssstats', 'myupcomingevents', 'myrankscore', 'myemployeecode'];
+// 2026-12-17 HOTFIX (Uday): 'myssstats' and 'myrankscore' are NOT here any more: Support Session marks are read only by that school's Principal and the Owner.
+const PDR_TEACHER_GET_ACTIONS = ['approvalslist', 'approvaldetail', 'approvedleave', 'myupcomingevents', 'myemployeecode'];
 const PDR_TEACHER_POST_ACTIONS = ['submitapproval', 'addapprovalcomment', 'deleteapprovalcomment'];
 // Fee Clerk (2026-10-22, per Uday): hiring legwork only -- browse, add an applicant, propose interview/demo
 // slots (hiring v2: apptpropose, never hiringschedule), upload scanned reports. Never a decision (shortlist,
@@ -197,14 +198,17 @@ function doGet(e) {
     // from the Salary Dashboard's own browser console (already signed in,
     // so SESSION.idToken is real) with:
     //   fetch(PDR_BACKEND_URL + '?action=diagpayscale&idToken=' + encodeURIComponent(SESSION.idToken)).then(r=>r.json()).then(console.log)
+    // 2026-12-17 HOTFIX (Uday: "support sessions marks ... visible to the teachers and other portals, immediately hide it"): SS marks (the SS dashboard, the
+    // teacher SS stats) go only to a Principal (their own campus, scoped inside) or the Owner. Coordinators, HR and Teachers are refused.
+    if ((action === 'ssdashboard' || action === 'teacherstats') && !(callerHasRole_(caller, 'Principal') || callerHasRole_(caller, 'Owner'))) return jsonOut_({ success: false, error: 'Not authorized' });
     if (action === 'diagpayscale') return jsonOut_(salDiagnosePayScale_());
     // viewAsCode: Owner Test Mode -- see pdrResolveViewAsCaller_'s own
     // comment. Only ever changes anything if `caller` already verified
     // as Owner; every other caller gets their own real identity back.
     const effectiveCaller = pdrResolveViewAsCaller_(caller, e.parameter.viewAsCode);
-    if (action === 'myssstats') return jsonOut_(myTeacherSsStats_(effectiveCaller));
+    if (action === 'myssstats') return jsonOut_({ success: true, found: false, campusId: effectiveCaller.campusId });   // hotfix: the person marked never reads their SS
     if (action === 'myupcomingevents') return jsonOut_(myUpcomingEvents_(effectiveCaller));
-    if (action === 'myrankscore') return jsonOut_(myRankScore_(effectiveCaller));
+    if (action === 'myrankscore') return jsonOut_({ success: true, found: false, campusId: effectiveCaller.campusId });   // hotfix: the rank score is half SS marks, so the person marked never reads it
     if (action === 'myemployeecode') return jsonOut_(myEmployeeCode_(effectiveCaller));
 
     return jsonOut_({ success: false, error: 'Unknown action: ' + action });
