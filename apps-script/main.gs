@@ -172,6 +172,10 @@ function doGet(e) {
       return jsonOut_({ success: false, error: 'Not authorized' });
     }
 
+    // 2026-12-17 HOTFIX (Uday: "support sessions marks ... visible to the teachers and other portals, immediately hide it"): SS marks (the SS dashboard, the
+    // teacher SS stats) go only to a Principal (their own campus, scoped inside) or the Owner. Coordinators, HR and Teachers are refused.
+    if ((action === 'ssdashboard' || action === 'teacherstats') && !(callerHasRole_(caller, 'Principal') || callerHasRole_(caller, 'Owner'))) return jsonOut_({ success: false, error: 'Not authorized' });
+
     if (action === 'teacherstats') return jsonOut_(teacherSsStats_(caller));
     if (action === 'ssdashboard') return jsonOut_(ssDashboardAll_(caller));
     if (action === 'principaldrload') return jsonOut_(principalDrLoadBundle_(caller, e.parameter.campusId, e.parameter.date));
@@ -198,9 +202,6 @@ function doGet(e) {
     // from the Salary Dashboard's own browser console (already signed in,
     // so SESSION.idToken is real) with:
     //   fetch(PDR_BACKEND_URL + '?action=diagpayscale&idToken=' + encodeURIComponent(SESSION.idToken)).then(r=>r.json()).then(console.log)
-    // 2026-12-17 HOTFIX (Uday: "support sessions marks ... visible to the teachers and other portals, immediately hide it"): SS marks (the SS dashboard, the
-    // teacher SS stats) go only to a Principal (their own campus, scoped inside) or the Owner. Coordinators, HR and Teachers are refused.
-    if ((action === 'ssdashboard' || action === 'teacherstats') && !(callerHasRole_(caller, 'Principal') || callerHasRole_(caller, 'Owner'))) return jsonOut_({ success: false, error: 'Not authorized' });
     if (action === 'diagpayscale') return jsonOut_(salDiagnosePayScale_());
     // viewAsCode: Owner Test Mode -- see pdrResolveViewAsCaller_'s own
     // comment. Only ever changes anything if `caller` already verified

@@ -5,4 +5,8 @@ const list = src.match(/const PDR_TEACHER_GET_ACTIONS = \[([^\]]*)\]/)[1];
 assert.ok(!/myssstats|myrankscore/.test(list), 'a teacher cannot call the SS self-reads');
 assert.ok(/\(action === 'ssdashboard' \|\| action === 'teacherstats'\) && !\(callerHasRole_\(caller, 'Principal'\) \|\| callerHasRole_\(caller, 'Owner'\)\)/.test(src), 'ssdashboard + teacherstats: Principal or Owner only');
 assert.ok(/action === 'myssstats'\) return jsonOut_\(\{ success: true, found: false/.test(src) && /action === 'myrankscore'\) return jsonOut_\(\{ success: true, found: false/.test(src), 'even an elevated caller gets no SS from the self-reads');
+const guard = src.indexOf("(action === 'ssdashboard' || action === 'teacherstats') && !(callerHasRole_");
+assert.ok(guard > 0 && guard < src.indexOf("if (action === 'teacherstats') return"), 'the guard runs BEFORE teacherstats returns');
+assert.ok(guard < src.indexOf("if (action === 'ssdashboard') return"), 'the guard runs BEFORE ssdashboard returns');
+assert.ok(guard > src.indexOf('pdrLimitedAllows_(caller, action, false)'), 'after the elevated/limited check');
 console.log('ss-marks-gate: all passed');
