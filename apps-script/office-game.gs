@@ -110,6 +110,7 @@ function officeGameKeyOk_(given) {
 function officeGame_(b) {
   if (b.action === 'gameUploadPart') return officeGameUploadPart_(b);
   if (!officeGameKeyOk_(b.key)) return { success: false, error: 'not_authorized' };
+  if (b.action === 'gameStaffScanView') return officeGameStaffScan_(b); // D5: a driver's own Staff Master scan, served in the app (the proxy resolved the file id; see below)
   const spec = Object.prototype.hasOwnProperty.call(OFFICE_GAME_ACTIONS, b.action) ? OFFICE_GAME_ACTIONS[b.action] : null;
   const role = Object.prototype.hasOwnProperty.call(OFFICE_GAME_ROLE, b.role) ? OFFICE_GAME_ROLE[b.role] : null;
   if (!spec || !role) return officeGameRefuse_('unknown_action');
@@ -153,6 +154,52 @@ function officeGame_(b) {
   } finally {
     OFFICE_MEMO = null;
   }
+}
+
+// ── D5 (Uday, 22 Dec: drivers SEE their scanned papers in Papers): gameStaffScanView ───────────────────────────────────────────────────
+// {action:'gameStaffScanView', key, role: driver|owner|principal, params:{file_id}} -> {success:true, data:{ok:true, mime, base64}} | data:{ok:false, code}.
+// The game's classic proxy already checked WHO may see WHOSE paper and WHICH kind (lms-game 9203 driver_scan_ref: the caller's own licence, medical or police
+// scan, nothing else) and sends the Drive file id it resolved; the phone never names a file. This function adds the Drive-side fences, so even a leaked
+// game key cannot read arbitrary Drive files: the file must sit UNDER the Staff Master scans folder (Script Property STAFF_SCANS_ROOT, a folder id Uday
+// sets once; unset = NOT_SET_UP, nothing is served), be an image or a PDF, and be small enough to pass through. No sharing is changed, nothing is
+// written, and nothing is logged: not the id, not the name, not who asked.
+var OFFICE_SCAN_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
+var OFFICE_SCAN_MAX = 4 * 1024 * 1024; // bytes; the base64 goes through the proxy as one JSON answer
+var OFFICE_SCAN_DEPTH = 12;            // folder levels walked up from the file
+
+// true when `file` sits somewhere under the folder `rootId` (its parents, their parents, up to OFFICE_SCAN_DEPTH levels)
+function officeUnderFolder_(file, rootId) {
+  let level = [file];
+  const seen = {};
+  for (let d = 0; d < OFFICE_SCAN_DEPTH && level.length; d++) {
+    const next = [];
+    for (let k = 0; k < level.length; k++) {
+      const it = level[k].getParents();
+      while (it.hasNext()) {
+        const f = it.next(), id = f.getId();
+        if (id === rootId) return true;
+        if (!seen[id]) { seen[id] = true; next.push(f); }
+      }
+    }
+    level = next;
+  }
+  return false;
+}
+
+function officeGameStaffScan_(b) {
+  if (['driver', 'owner', 'principal'].indexOf(b.role) === -1) return officeGameRefuse_('unknown_action');
+  const p = b.params && typeof b.params === 'object' ? b.params : {};
+  const id = String(p.file_id || '');
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) return officeGameRefuse_('BAD_INPUT');
+  const root = String(PropertiesService.getScriptProperties().getProperty('STAFF_SCANS_ROOT') || '').trim();
+  if (!/^[A-Za-z0-9_-]{10,100}$/.test(root)) return officeGameRefuse_('NOT_SET_UP');
+  let file;
+  try { file = DriveApp.getFileById(id); } catch (err) { return officeGameRefuse_('NOT_FOUND'); }
+  if (!officeUnderFolder_(file, root)) return officeGameRefuse_('NOT_FOUND'); // outside the folder reads exactly like a missing file
+  const mime = String(file.getMimeType() || '').toLowerCase();
+  if (OFFICE_SCAN_MIMES.indexOf(mime) === -1) return officeGameRefuse_('BAD_TYPE');
+  if (file.getSize() > OFFICE_SCAN_MAX) return officeGameRefuse_('TOO_BIG');
+  return { success: true, data: { ok: true, mime: mime, base64: Utilities.base64Encode(file.getBlob().getBytes()) } };
 }
 
 // A code word only: the office's own codes (DAY_CLOSED, FILE_REQUIRED, BAD_AMOUNT, FORBIDDEN_CAMPUS…); a sentence becomes FAILED.
