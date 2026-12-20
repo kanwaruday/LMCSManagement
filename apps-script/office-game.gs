@@ -157,7 +157,7 @@ function officeGame_(b) {
 }
 
 // ── D5 (Uday, 22 Dec: drivers SEE their scanned papers in Papers): gameStaffScanView ───────────────────────────────────────────────────
-// {action:'gameStaffScanView', key, role: driver|owner|principal, params:{file_id}} -> {success:true, data:{ok:true, mime, base64}} | data:{ok:false, code}.
+// {action:'gameStaffScanView', key, role: driver|owner, params:{file_id}} -> {success:true, data:{ok:true, mime, base64}} | data:{ok:false, code}.
 // The game's classic proxy already checked WHO may see WHOSE paper and WHICH kind (lms-game 9203 driver_scan_ref: the caller's own licence, medical or police
 // scan, nothing else) and sends the Drive file id it resolved; the phone never names a file. This function adds the Drive-side fences, so even a leaked
 // game key cannot read arbitrary Drive files: the file must sit UNDER the Staff Master scans folder (Script Property STAFF_SCANS_ROOT, a folder id Uday
@@ -187,7 +187,11 @@ function officeUnderFolder_(file, rootId) {
 }
 
 function officeGameStaffScan_(b) {
-  if (['driver', 'owner', 'principal'].indexOf(b.role) === -1) return officeGameRefuse_('unknown_action');
+  if (['driver', 'owner'].indexOf(b.role) === -1) return officeGameRefuse_('unknown_action');
+  try { return officeGameStaffScanRun_(b); } catch (err) { return officeGameRefuse_('FAILED'); } // an uncaught Drive error would be auto-logged with the file's name (CDG L2)
+}
+
+function officeGameStaffScanRun_(b) {
   const p = b.params && typeof b.params === 'object' ? b.params : {};
   const id = String(p.file_id || '');
   if (!/^[A-Za-z0-9_-]{10,200}$/.test(id)) return officeGameRefuse_('BAD_INPUT');

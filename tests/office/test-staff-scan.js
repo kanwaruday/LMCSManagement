@@ -45,11 +45,17 @@ module.exports = function run(t) {
     const h = mk();
     assert.deepStrictEqual(h.scan('FILEunderSub0001', { key: 'x' }), { success: false, error: 'not_authorized' });
     assert.strictEqual(h.scan('FILEunderSub0001', { role: 'teacher' }).data.code, 'unknown_action');
+    assert.strictEqual(h.scan('FILEunderSub0001', { role: 'principal' }).data.code, 'unknown_action');
     assert.strictEqual(h.scan('../etc/passwd').data.code, 'BAD_INPUT');
     assert.strictEqual(h.scan('').data.code, 'BAD_INPUT');
     delete h.props.STAFF_SCANS_ROOT;
     assert.strictEqual(h.scan('FILEunderSub0001').data.code, 'NOT_SET_UP');
     assert.deepStrictEqual(h.reads, []);
+  });
+  t.test('staff scan: a Drive error answers FAILED (caught), never throws, and says nothing about the file', () => {
+    const h = mk();
+    h.ctx.DriveApp = { getFileById: () => ({ getParents: () => { throw new Error('Drive broke on secret-name.pdf'); }, getMimeType: () => 'image/jpeg', getSize: () => 1, getBlob: () => ({}) }) };
+    const r = h.scan('FILEunderSub0001'); assert.strictEqual(r.data.code, 'FAILED'); assert.ok(!JSON.stringify(r).includes('secret-name'));
   });
   t.test('staff scan: it changes nothing (no sheet write, no audit row) and never calls a sharing method', () => {
     const src = require('fs').readFileSync(require('path').join(__dirname, '../../apps-script/office-game.gs'), 'utf8');
