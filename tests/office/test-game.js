@@ -434,6 +434,27 @@ module.exports = function run(t) {
     assert.strictEqual(add('LMS1').data.duplicate, false, 'switched back: the office writes again');
   });
 
+  t.test('Day Book Phase A: every guarded write is refused for a switched school before it runs (NATIVE_BOOK), and only for that school', () => {
+    const h = fresh();
+    // one row per action the game owns once a school is native: a new guarded action needs a row here (the table must equal OFFICE_NATIVE_GUARDED)
+    const TABLE = ['daybook.add', 'daybook.reverse', 'daybook.count', 'daybook.decide', 'deposit.add', 'day.close', 'day.reopen', 'opening.set', 'opening.bankSet'];
+    assert.deepStrictEqual([...TABLE].sort(), [...h.ctx.OFFICE_NATIVE_GUARDED].sort());
+    const owner = { email: 'owner@example.org', roles: ['Owner'], campuses: ['ALL'] };
+    const book = h.ctx.officeOpen_('LMS1', '2026-27'), before = J(book);
+    h.ctx.PropertiesService.getScriptProperties().setProperty('OFFICE_NATIVE_LMS1', 'on');
+    TABLE.forEach((action) => {
+      const def = h.ctx.officeAllActions_()[action];
+      assert.ok(def && def.write, action + ' is a write');
+      let code = null;
+      try { h.ctx.officeDispatch_(owner, action, { id: 'nb-' + action, campus: 'lms1' }); } catch (e) { code = e.code || e.message; }
+      assert.strictEqual(code, 'NATIVE_BOOK', action + ' refused');
+      let other = null;
+      try { h.ctx.officeDispatch_(owner, action, { id: 'nb-' + action, campus: 'LMS2' }); } catch (e) { other = e.code || e.message; }
+      assert.notStrictEqual(other, 'NATIVE_BOOK', action + ': another school is not refused for being native');
+    });
+    assert.deepStrictEqual(J(h.ctx.officeOpen_('LMS1', '2026-27')), before, 'nothing written to the switched school');
+  });
+
   t.test('batch 5: the Owner or the verifier closes a day and signs a deposit; only the Owner reopens; a Fee Clerk or Principal does none', () => {
     const h = fresh();
     h.ctx.officeWriteRow_(h.ctx.officeOpen_('LMS1', '2026-27'), 'Deposits', { id: 'dp1', campus: 'LMS1', covers_date: '2026-10-20', amount_paise: 5000, bank_ref: 'CH-1', file_id: 'slip' });

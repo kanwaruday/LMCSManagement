@@ -74,6 +74,8 @@ function officeImportRows_(campus, fy, tab, csvText) {
 // Live rows dated after `to` are fine (the import is then frozen under them); anything live on or before `to` overlaps
 // the Sheet data. A non-zero Opening would be counted twice, because the import adjusts to the counted cash.
 function officeImportPreflight_(campus, fy, to) {
+  // Day Book Phase A: a school whose Day Book runs in the game takes no office Day Book writes, this editor-run loader included (V2 G4 low, 20 Dec)
+  if (officeIsNative_(campus)) throw officeCoded_('NATIVE_BOOK');
   const ss = officeOpen_(campus, fy);
   if (officeRows_(ss, 'Closes').some(function (r) { return r.close_date > to; })) throw new Error('CLOSES_AFTER_IMPORT: ' + campus + ' already has a closed day after ' + to);
   if (officeRows_(ss, 'DayBook').some(function (r) { return r.created_by !== 'import' && r.entry_date <= to; })) throw new Error('LIVE_ROWS_OVERLAP: ' + campus + ' has live day book rows dated on or before ' + to + ', which would overlap the Sheet data');

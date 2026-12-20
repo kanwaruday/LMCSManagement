@@ -168,6 +168,14 @@ module.exports = function run(t) {
     assert.match(e.load().error, /live|overlap/i); assert.strictEqual(e.h.ctx.officeRows_(e.book, 'Closes').length, 0);
     assert.match(loadEnv(null).load().error, /meta\.json/);
   });
+  t.test('loader refuses a school switched to the game Day Book (NATIVE_BOOK) and writes nothing; another school still loads', () => {
+    const e = loadEnv(), tabs = ['DayBook', 'Opening', 'Closes'], count = () => tabs.map((tab) => e.h.ctx.officeRows_(e.book, tab).length), before = count();
+    e.h.props.OFFICE_NATIVE_LMS1 = 'on';
+    assert.strictEqual(e.load().error, 'NATIVE_BOOK');
+    assert.deepStrictEqual(count(), before, 'DayBook, Opening and Closes untouched');
+    delete e.h.props.OFFICE_NATIVE_LMS1;
+    assert.ok(!e.load().error, 'switched back: it loads');
+  });
   t.test('loader allows live rows after `to`, zero Openings, but refuses a non-zero Opening already there', () => {
     let e = loadEnv(); e.live('l1', '2026-10-23');
     assert.ok(!e.load().error, 'zero Opening rows load under existing live rows'); assert.strictEqual(e.h.ctx.officeRows_(e.book, 'DayBook').length, rows.length + 1);
