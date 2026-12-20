@@ -97,6 +97,9 @@ var OFFICE_CATEGORIES = [
   ['furniture', 'Furniture and fixtures', 'OUT', 'school', 0, '', 1],
   ['advertising', 'Advertising and admissions marketing', 'OUT', 'school', 0, '', 1],
   ['staff_welfare', 'Staff welfare and training', 'OUT', 'school', 0, '', 1],
+  // Redesign R2 (Uday, 20 Dec, decision F7; lms-game 1606): Sports and Garden, the same ids and attributes as the game's private.daybook_category
+  ['sports', 'Sports', 'OUT', 'school', 0, '', 1],
+  ['garden', 'Garden', 'OUT', 'school', 0, '', 1],
   ['other_out', 'Other payment (say what for)', 'OUT', 'school', 0, '', 1],
   ['transport_legacy', 'Transport before 23 Oct 2026 (not by vehicle)', 'OUT', 'transport', 0, '', 0], // import only: no vehicle, so no per-vehicle figure
   ['petty_expense', 'Petty expense (old)', 'OUT', 'school', 0, '', 0],
